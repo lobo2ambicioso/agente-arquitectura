@@ -1,0 +1,154 @@
+name: CI
+on:
+  push:
+    branches: [main, dev]
+  pull_request:
+    branches: [main, dev]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+env:
+  PYTHON_VERSION: "3.11"
+  PIP_DISABLE_PIP_VERSION_CHECK: "1"
+
+jobs:
+  code-review:
+    name: 1 · Revisión de código
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+
+      - name: Instalar dependencias
+        run: pip install -r requirements.txt ruff mypy
+
+      - name: Ruff (lint, ver ruff.toml)
+        run: ruff check --output-format=github .
+
+      - name: Ruff format (informativo)
+        continue-on-error: true
+        run: ruff format --check .
+
+      - name: Mypy (informativo)
+        continue-on-error: true
+        run: mypy app --ignore-missing-imports
+
+  dependencies:
+    name: 2 · Revisión de dependencias
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+
+      - name: Instalar dependencias
+        run: pip install -r requirements.txt pip-audit
+
+      - name: Verificar que las dependencias son compatibles entre sí
+        run: pip check
+
+      - name: pip-audit (vulnerabilidades conocidas)
+        run: pip-audit -r requirements.txt --progress-spinner off
+
+      - name: Paquetes desactualizados (informativo)
+        continue-on-error: true
+        run: pip list --outdated
+
+  build:
+    name: 3 · Compilación y validaciones
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: Compilar a bytecode (errores de sintaxis)
+        run: python -m compileall -q app scripts eval
+
+      - name: Validar YAML (banco few-shot, workflows)
+        run: |
+          python3 -m pip install --quiet pyyaml
+          python3 - <<'PY'
+          import glob, sys, yaml
+          failed = False
+          patrones = ("**/*.yml", "**/*.yaml")
+          rutas = sorted({p for pat in patrones for p in glob.glob(pat, recursive=True, include_hidden=True)})
+          for path in rutas:
+              try:
+                  list(yaml.safe_load_all(open(path, encoding="utf-8")))
+                  print("ok  ", path)
+              except yaml.YAMLError as e:
+                  failed = True
+                  print("FAIL", path, e)
+          sys.exit(1 if failed else 0)
+          PY
+
+      - name: Validar docker-compose.yml
+        run: docker compose config --quiet
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Construir imagen (sin publicar)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          load: true
+          push: false
+          tags: agente-arquitectura:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Humo — la imagen arranca la app
+        run: |
+          docker run --rm \
+            -e LLM_MODEL_CLASSIFIER=ci -e LLM_MODEL_ANSWER=ci -e SYNC_ENABLED=false \
+            agente-arquitectura:ci \
+            python -c "from app.main import app; print('rutas:', len(app.routes))"
+
+  test:
+    name: 4 · Test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+
+      - name: Instalar dependencias
+        run: pip install -r requirements.txt pytest-cov
+
+      - name: Pytest
+        run: python -m pytest -q --cov=app --cov-report=term --cov-report=xml --cov-report=html --junitxml=junit.xml
+
+      - name: Publicar cobertura
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage
+          path: |
+            coverage.xml
+            htmlcov
+            junit.xml
+          if-no-files-found: ignore
+          retention-days: 7

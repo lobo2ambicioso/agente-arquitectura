@@ -1,0 +1,13 @@
+# Linter del proyecto (lo ejecuta el CI: .github/workflows/CI.yml).
+target-version = "py311"
+line-length = 120
+
+[lint]
+# E/W pycodestyle, F pyflakes, B bugbear (bugs probables), I orden de imports.
+select = ["E", "F", "W", "B", "I"]
+# Las líneas largas son sobre todo prompts para el LLM: partirlas empeora el texto que se envía.
+ignore = ["E501"]
+
+[lint.flake8-bugbear]
+# Depends()/Query()/Header() en los parámetros es el patrón estándar de FastAPI, no un default mutable.
+extend-immutable-calls = ["fastapi.Depends", "fastapi.Query", "fastapi.Header", "fastapi.Body"]
