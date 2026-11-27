@@ -27,9 +27,13 @@ class Retriever:
                 f"La colección '{self._coleccion}' no existe; ejecuta POST /rag/ingest primero."
             )
 
-    def search(self, q: str, k: int | None = None) -> list[Fragmento]:
-        """Embebe la pregunta y devuelve los top-k fragmentos (por defecto RAG_TOP_K)."""
+    def search(self, q: str, k: int | None = None, min_score: float | None = None) -> list[Fragmento]:
+        """Embebe la pregunta y devuelve los top-k fragmentos (por defecto RAG_TOP_K).
+
+        Descarta los fragmentos con score < min_score (por defecto RAG_MIN_SCORE).
+        """
         self._asegurar_existe()
+        umbral = self._settings.rag_min_score if min_score is None else min_score
         vector = self._embeddings.embed([q])[0]
         resultado = self._qdrant.query_points(
             self._coleccion,
@@ -39,6 +43,8 @@ class Retriever:
         )
         fragmentos = []
         for punto in resultado.points:
+            if punto.score < umbral:
+                continue
             p = punto.payload or {}
             fragmentos.append(
                 Fragmento(

@@ -4,7 +4,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
-from pydantic import SecretStr, model_validator
+from pydantic import Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -38,6 +38,8 @@ class Settings(BaseSettings):
 
     # RAG
     rag_top_k: int = 5
+    # Similitud coseno mínima: los fragmentos por debajo se descartan antes de llegar al LLM.
+    rag_min_score: float = Field(0.40, ge=-1.0, le=1.0)
     chunk_size: int = 1000
     chunk_overlap: int = 150
     corpus_dir: Path = Path("corpus")
