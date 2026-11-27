@@ -30,6 +30,7 @@ class Traza(BaseModel):
     clasificacion: Clasificacion | None = None
     decision: Decision | None = None
     fragmentos: list[FragmentoTraza] = Field(default_factory=list)
+    fewshot_enabled: bool = False
     fewshot_ids: list[str] = Field(default_factory=list)
     tool_input: dict | None = None
     tool_output: dict | None = None

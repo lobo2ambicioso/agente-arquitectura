@@ -1,8 +1,32 @@
-# Banco few-shot: tipo "tradeoff".
-# Los ejemplos de este banco NO deben coincidir con las preguntas de eval/preguntas.json.
+# Banco few-shot: tipo "tradeoff" (comparar opciones o atributos de calidad).
+# Plantilla con 3 ejemplos: completar hasta ~25. Tras editar, ejecutar POST /fewshot/index.
+# Reglas: ninguna pregunta puede coincidir con eval/preguntas.json (lo comprueba un test);
+# las citas [documento, ubicación] deben existir en el corpus.
 tipo: tradeoff
 ejemplos:
   - id: tradeoff-001
-    pregunta: ""
-    contexto: ""
-    respuesta_esperada: ""
+    tipo: tradeoff
+    pregunta: "¿Replicación multi-región activo-activo o una sola región para ahorrar costos?"
+    respuesta_ideal: |
+      Es el compromiso clásico disponibilidad vs. costo: la replicación multi-región activo-activo eleva la resiliencia, pero duplica la infraestructura [articulo_5.pdf, p. 4].
+      Si una caída regional es inaceptable para el negocio, el costo se justifica; si no, una sola región con redundancia entre zonas suele bastar. Patrones como Geode, que atienden localmente en varias regiones, ganan disponibilidad a cambio de consistencia eventual [articulo_5.pdf, p. 4].
+    fuentes: ["articulo_5.pdf, p. 4"]
+    notas: "Nombra el trade-off, da el criterio para decidir y la consecuencia secundaria."
+
+  - id: tradeoff-002
+    tipo: tradeoff
+    pregunta: "¿Descomponer un sistema por pasos del diagrama de flujo o por decisiones de diseño que pueden cambiar?"
+    respuesta_ideal: |
+      Descomponer por pasos del diagrama de flujo es lo más habitual y sirve en sistemas pequeños, pero Parnas sostiene que deja de bastar en sistemas grandes [articulo_3.pdf, p. 4].
+      Su recomendación es empezar por la lista de decisiones de diseño difíciles o que probablemente cambien, y que cada módulo oculte una de ellas a los demás; así un cambio queda confinado en un módulo, a costa de que los módulos ya no coincidan con los pasos del procesamiento [articulo_3.pdf, p. 6].
+    fuentes: ["articulo_3.pdf, p. 4", "articulo_3.pdf, p. 6"]
+    notas: "Contrasta ambas opciones y da la recomendación con su costo."
+
+  - id: tradeoff-003
+    tipo: tradeoff
+    pregunta: "En ATAM, ¿cómo se decide entre dos atributos de calidad que compiten?"
+    respuesta_ideal: |
+      ATAM no da una nota a la arquitectura: evalúa las consecuencias de cada decisión frente a los atributos de calidad priorizados para revelar riesgos y puntos de compromiso [articulo_4.pdf, p. 3].
+      Los atributos se desglosan en escenarios calificados por importancia y dificultad, y se analizan primero los de prioridad (H, H) contra las decisiones de diseño [articulo_4.pdf, p. 3]. Si el análisis económico importa, el SEI recomienda complementar con CBAM para priorizar las mitigaciones por retorno de inversión [articulo_4.pdf, p. 4].
+    fuentes: ["articulo_4.pdf, p. 3", "articulo_4.pdf, p. 4"]
+    notas: "Método para decidir el trade-off, no una respuesta fija."

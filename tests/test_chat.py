@@ -23,8 +23,8 @@ from app.modules.chat.schemas import FUENTE_HERRAMIENTA, ChatRequest
 from app.modules.chat.service import ChatService
 from app.modules.embeddings.client import EmbeddingsError
 from app.modules.llm.client import LLMClient, LLMError
-from app.modules.llm.prompts import NO_ENCONTRADO, SYSTEM_PROMPT_RAG
-from app.modules.llm.service import AnswerService
+from app.modules.fewshot.schemas import EjemploFewShot, SeleccionFewShot
+from app.modules.llm.prompts import NO_ENCONTRADO, PREFIJO_EJEMPLO, SYSTEM_PROMPT_RAG
 from app.modules.rag.schemas import Fragmento
 from app.modules.tools.availability import AvailabilityService
 from app.modules.tools.schemas import AvailabilityRequest
@@ -110,6 +110,25 @@ def frag(score: float, doc: str = "a.pdf", pag: str = "p. 3") -> Fragmento:
     return Fragmento(documento=doc, seccion_pagina=pag, texto="texto del corpus", score=score)
 
 
+class SelectorFalso:
+    """Devuelve ejemplos fijos del tipo pedido y registra las llamadas."""
+
+    def __init__(self, ejemplos: list[EjemploFewShot] | None = None, error: Exception | None = None) -> None:
+        self.ejemplos = ejemplos or []
+        self.error = error
+        self.llamadas: list[tuple[str, TipoPregunta]] = []
+
+    def seleccionar(self, pregunta: str, tipo: TipoPregunta, n: int | None = None) -> SeleccionFewShot:
+        self.llamadas.append((pregunta, tipo))
+        if self.error:
+            raise self.error
+        return SeleccionFewShot(ejemplos=self.ejemplos)
+
+
+def ejemplo(id_: str, tipo: TipoPregunta = TipoPregunta.CONCEPTUAL) -> EjemploFewShot:
+    return EjemploFewShot(id=id_, tipo=tipo, pregunta=f"pregunta {id_}", respuesta_ideal=f"respuesta ideal {id_}")
+
+
 @pytest.fixture
 def montar(tmp_path):
     def _montar(
@@ -121,6 +140,8 @@ def montar(tmp_path):
         classifier_error: Exception | None = None,
         retriever_error: Exception | None = None,
         memoria: MemoriaChat | None = None,
+        selector: SelectorFalso | None = None,
+        fewshot_enabled: bool = False,
     ):
         llm = llm or LLMFalso()
         retriever = RetrieverFalso(fragmentos, retriever_error)
@@ -131,11 +152,12 @@ def montar(tmp_path):
             retriever,
             extractor,
             AvailabilityService(),
-            AnswerService(llm),
             llm,
             store,
             memoria or MemoriaChat(),
-            MIN_SCORE,
+            selector or SelectorFalso(),
+            min_score=MIN_SCORE,
+            fewshot_enabled=fewshot_enabled,
         )
         return service, llm, retriever, extractor, store
 
@@ -347,3 +369,132 @@ def test_post_chat_usa_chat_service(montar) -> None:
     assert resp.status_code == 200
     body = resp.json()
     assert body["accion"] == "directo" and body["fuentes"] == [] and len(body["traza_id"]) == 32
+
+
+# ---------------------------------------------------------------- few-shot en la redacción
+
+
+def test_fewshot_rag_inserta_pares_antes_de_la_pregunta(montar) -> None:
+    selector = SelectorFalso([ejemplo("conceptual-001"), ejemplo("conceptual-002")])
+    service, llm, _, _, store = montar(fragmentos=[frag(0.9)], selector=selector, fewshot_enabled=True)
+    resp = service.responder(req("¿Qué es el ocultamiento de información?"))
+
+    assert resp.accion == Accion.RAG
+    assert selector.llamadas == [("¿Qué es el ocultamiento de información?", TipoPregunta.CONCEPTUAL)]
+    mensajes = llm.llamadas[0]["mensajes"]
+    assert [m["role"] for m in mensajes] == ["user", "assistant", "user", "assistant", "user"]
+    assert mensajes[0]["content"] == PREFIJO_EJEMPLO + "pregunta conceptual-001"
+    assert mensajes[1]["content"] == "respuesta ideal conceptual-001"
+    assert mensajes[-1]["content"].startswith("Fragmentos del corpus:")  # la pregunta real va al final
+
+    traza = store.leer()[0]
+    assert traza.fewshot_enabled is True
+    assert traza.fewshot_ids == ["conceptual-001", "conceptual-002"]
+    assert "fewshot" in traza.latencias_ms
+
+
+def test_fewshot_tool_usa_banco_calculo_y_va_antes_del_historial(montar) -> None:
+    memoria = MemoriaChat()
+    memoria.agregar("42", "hola", "¡Hola!")
+    selector = SelectorFalso([ejemplo("calculo-001", TipoPregunta.CALCULO)])
+    service, llm, _, _, store = montar(
+        tipo=TipoPregunta.CALCULO, memoria=memoria, selector=selector, fewshot_enabled=True
+    )
+    service.responder(req("2 web en paralelo..."))
+
+    assert selector.llamadas[0][1] == TipoPregunta.CALCULO
+    mensajes = llm.llamadas[0]["mensajes"]
+    assert mensajes[0]["content"].startswith(PREFIJO_EJEMPLO)  # 1) ejemplo
+    assert mensajes[2] == {"role": "user", "content": "hola"}  # 2) historial
+    assert "resultado:" in mensajes[-1]["content"]  # 3) pregunta real con el JSON
+    assert store.leer()[0].fewshot_ids == ["calculo-001"]
+
+
+def test_fewshot_desactivado_no_selecciona(montar) -> None:
+    selector = SelectorFalso([ejemplo("conceptual-001")])
+    service, llm, _, _, store = montar(fragmentos=[frag(0.9)], selector=selector, fewshot_enabled=False)
+    service.responder(req())
+    assert selector.llamadas == []
+    assert len(llm.llamadas[0]["mensajes"]) == 1
+    traza = store.leer()[0]
+    assert traza.fewshot_enabled is False and traza.fewshot_ids == []
+
+
+@pytest.mark.parametrize(
+    ("kw", "tipo"),
+    [
+        ({"tipo": TipoPregunta.DIRECTO}, "directo"),
+        ({"confianza": 0.2, "fragmentos": [frag(0.9)]}, "aclarar"),
+        ({"fragmentos": [frag(0.1)]}, "r5"),
+        ({"tipo": TipoPregunta.CALCULO, "topologia": None}, "tool sin topología"),
+    ],
+)
+def test_fewshot_no_se_usa_sin_redaccion_llm(montar, kw: dict, tipo: str) -> None:
+    selector = SelectorFalso([ejemplo("x")])
+    service, _, _, _, store = montar(selector=selector, fewshot_enabled=True, **kw)
+    service.responder(req("algo"))
+    assert selector.llamadas == []
+    assert store.leer()[0].fewshot_ids == []
+
+
+def test_fallo_del_selector_redacta_sin_ejemplos(montar) -> None:
+    selector = SelectorFalso(error=RuntimeError("colección fewshot no existe"))
+    service, llm, _, _, store = montar(fragmentos=[frag(0.9)], selector=selector, fewshot_enabled=True)
+    resp = service.responder(req())
+    assert resp.accion == Accion.RAG and resp.respuesta == "Respuesta [a.pdf, p. 3]."
+    assert len(llm.llamadas[0]["mensajes"]) == 1
+    traza = store.leer()[0]
+    assert traza.error.startswith("fewshot: RuntimeError") and "sin ejemplos" in traza.error
+    assert traza.fewshot_ids == []
+
+
+# ---------------------------------------------------------------- comparación con / sin few-shot
+
+
+def test_comparar_rag_misma_preparacion_dos_redacciones(montar) -> None:
+    selector = SelectorFalso([ejemplo("conceptual-001")])
+    service, llm, retriever, _, store = montar(fragmentos=[frag(0.9)], selector=selector, fewshot_enabled=False)
+    out = service.comparar("¿Qué es el ocultamiento de información?")
+
+    assert out.decision.regla == "R4"
+    assert len(retriever.llamadas) == 1  # se recupera una sola vez
+    assert len(llm.llamadas) == 2
+    sin, con = llm.llamadas
+    assert len(sin["mensajes"]) == 1 and len(con["mensajes"]) == 3
+    assert sin["mensajes"][-1] == con["mensajes"][-1]  # misma pregunta real y mismos fragmentos
+    assert out.sin_fewshot.fewshot_ids == [] and out.con_fewshot.fewshot_ids == ["conceptual-001"]
+    assert [f.documento for f in out.con_fewshot.fuentes] == ["a.pdf"]
+    assert store.leer() == []  # la comparación no ensucia las trazas del chat
+
+
+def test_comparar_tool_calcula_una_vez(montar) -> None:
+    selector = SelectorFalso([ejemplo("calculo-001", TipoPregunta.CALCULO)])
+    service, llm, _, extractor, _ = montar(tipo=TipoPregunta.CALCULO, selector=selector)
+    out = service.comparar("2 web en paralelo...")
+    assert extractor.llamadas == 1 and len(llm.llamadas) == 2
+    assert out.con_fewshot.fuentes == [FUENTE_HERRAMIENTA]
+
+
+def test_comparar_directo_sin_llm(montar) -> None:
+    selector = SelectorFalso([ejemplo("x")])
+    service, llm, *_ = montar(tipo=TipoPregunta.DIRECTO, selector=selector)
+    out = service.comparar("hola")
+    assert out.sin_fewshot == out.con_fewshot and out.sin_fewshot.respuesta == MENSAJE_PRESENTACION
+    assert llm.llamadas == [] and selector.llamadas == []
+
+
+def test_post_fewshot_compare(montar) -> None:
+    from app.modules.fewshot.selector import FewShotNoIndexado
+
+    service, *_ = montar(fragmentos=[frag(0.9)], selector=SelectorFalso([ejemplo("conceptual-001")]))
+    roto, *_ = montar(fragmentos=[frag(0.9)], selector=SelectorFalso(error=FewShotNoIndexado("ejecuta /fewshot/index")))
+    try:
+        app.dependency_overrides[get_chat_service] = lambda: service
+        body = TestClient(app).post("/fewshot/compare", json={"pregunta": "¿Qué es X?"}).json()
+        app.dependency_overrides[get_chat_service] = lambda: roto
+        resp_roto = TestClient(app).post("/fewshot/compare", json={"pregunta": "¿Qué es X?"})
+    finally:
+        app.dependency_overrides.clear()
+    assert set(body) == {"pregunta", "clasificacion", "decision", "sin_fewshot", "con_fewshot"}
+    assert body["con_fewshot"]["fewshot_ids"] == ["conceptual-001"]
+    assert resp_roto.status_code == 409 and "/fewshot/index" in resp_roto.json()["detail"]

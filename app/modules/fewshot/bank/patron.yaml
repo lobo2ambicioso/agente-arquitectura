@@ -1,8 +1,32 @@
-# Banco few-shot: tipo "patron".
-# Los ejemplos de este banco NO deben coincidir con las preguntas de eval/preguntas.json.
+# Banco few-shot: tipo "patron" (patrones/estilos: qué resuelven y cuándo usarlos).
+# Plantilla con 3 ejemplos: completar hasta ~25. Tras editar, ejecutar POST /fewshot/index.
+# Reglas: ninguna pregunta puede coincidir con eval/preguntas.json (lo comprueba un test);
+# las citas [documento, ubicación] deben existir en el corpus.
 tipo: patron
 ejemplos:
   - id: patron-001
-    pregunta: ""
-    contexto: ""
-    respuesta_esperada: ""
+    tipo: patron
+    pregunta: "¿Para qué sirve el patrón Circuit Breaker?"
+    respuesta_ideal: |
+      Circuit Breaker es un patrón de resiliencia de red: detecta fallos persistentes al invocar un servicio remoto y corta temporalmente las llamadas, para evitar esperas largas y que la degradación se propague en cascada [articulo_5.pdf, p. 3].
+      Conviene cuando un servicio depende de otro remoto que puede caerse durante un tiempo; para fallos transitorios cortos el patrón indicado es Retry con backoff exponencial y jitter [articulo_5.pdf, p. 3].
+    fuentes: ["articulo_5.pdf, p. 3"]
+    notas: "Qué hace + cuándo usarlo + con qué no confundirlo."
+
+  - id: patron-002
+    tipo: patron
+    pregunta: "¿Cuándo conviene aplicar el patrón Bulkhead?"
+    respuesta_ideal: |
+      Bulkhead (mamparo) es un patrón de aislamiento: segmenta los recursos —pools de conexiones, hilos o instancias— en compartimentos separados [articulo_5.pdf, p. 3].
+      Conviene cuando varios servicios o clientes comparten recursos y el agotamiento de uno podría derribar toda la aplicación: así el fallo queda contenido en su compartimento [articulo_5.pdf, p. 3].
+    fuentes: ["articulo_5.pdf, p. 3"]
+    notas: "Cuándo usarlo expresado como el problema que evita."
+
+  - id: patron-003
+    tipo: patron
+    pregunta: "¿Qué problema resuelve Queue-Based Load Leveling?"
+    respuesta_ideal: |
+      Queue-Based Load Leveling introduce una cola asíncrona entre productores y consumidores para amortiguar picos repentinos de tráfico sin saturar los servicios de procesamiento [articulo_5.pdf, p. 3].
+      El precio es que el procesamiento deja de ser inmediato: las colas asíncronas mejoran la disponibilidad a cambio de consistencia eventual [articulo_5.pdf, p. 4].
+    fuentes: ["articulo_5.pdf, p. 3", "articulo_5.pdf, p. 4"]
+    notas: "Incluye la consecuencia (trade-off) del patrón."

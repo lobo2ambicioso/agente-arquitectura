@@ -9,7 +9,7 @@ import logging
 import re
 import time
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal
 
@@ -65,6 +65,18 @@ class Chunk:
             "chunk_index": self.chunk_index,
             "texto": self.texto,
         }
+
+
+@dataclass
+class ResultadoArchivo:
+    """Resumen de la ingesta de un documento (Ingestor.ingestar_archivo)."""
+
+    documento: str
+    chunks: int = 0
+    paginas: int = 0
+    secciones: int = 0
+    sin_texto: bool = False
+    omitidos: list[Omitido] = field(default_factory=list)
 
 
 def chunk_id(documento: str, pagina: int | None, chunk_index: int) -> str:
@@ -275,8 +287,8 @@ class Ingestor:
                 "Ejecuta la ingesta con reset=true."
             )
 
-    def _borrar_documento(self, documento: str) -> None:
-        """Elimina los chunks previos de un documento (evita restos si ahora tiene menos chunks)."""
+    def eliminar_documento(self, documento: str) -> None:
+        """Elimina todos los chunks de un documento (por nombre de archivo)."""
         self._qdrant.delete(
             self._coleccion,
             points_selector=models.FilterSelector(
@@ -301,6 +313,40 @@ class Ingestor:
         return total
 
     # ------------------------------------------------------------------ orquestación
+    def ingestar_archivo(self, ruta: Path, tipo: TipoFuente | None = None) -> ResultadoArchivo:
+        """Reindexa UN documento: borra sus chunks previos y vuelve a insertarlos (ingesta incremental).
+
+        Siempre borra primero: así un documento recién excluido o vaciado desaparece del índice.
+        `tipo` se deduce de la extensión si no se indica (.pdf -> pdf; .md en ADR_DIR -> adr; si no, md).
+        """
+        if tipo is None:
+            tipo = "pdf" if ruta.suffix.lower() == ".pdf" else ("adr" if ruta.parent == self._settings.adr_dir else "md")
+        resultado = ResultadoArchivo(documento=ruta.name)
+        self.eliminar_documento(ruta.name)
+        if self.excluido(ruta):
+            logger.info("Excluido por INGEST_EXCLUDE: %s", ruta)
+            resultado.omitidos.append(Omitido(documento=ruta.name, motivo="excluido"))
+            return resultado
+        if tipo == "adr" and self.es_plantilla(ruta):
+            logger.info("ADR omitido (plantilla, < %d caracteres): %s", self._settings.adr_min_chars, ruta.name)
+            resultado.omitidos.append(Omitido(documento=ruta.name, motivo="muy corta"))
+            return resultado
+
+        if tipo == "pdf":
+            unidades, omitidos_doc = leer_pdf(ruta)
+            resultado.sin_texto = not unidades
+            resultado.paginas = len(unidades)
+        else:
+            unidades, omitidos_doc = leer_markdown(ruta)
+            resultado.secciones = len(unidades)
+        resultado.omitidos.extend(omitidos_doc)
+
+        chunks = self.fragmentar(unidades)
+        if chunks:
+            resultado.chunks = self.indexar(chunks)
+            logger.info("Indexado %s: %d unidades, %d chunks", ruta.name, len(unidades), len(chunks))
+        return resultado
+
     def ingestar(self, reset: bool = False) -> IngestResponse:
         """Lee todas las fuentes, fragmenta, indexa y devuelve el resumen."""
         inicio = time.perf_counter()
@@ -310,33 +356,15 @@ class Ingestor:
         sin_texto: list[str] = []
         detalle: list[Omitido] = []
         for ruta, tipo in self.fuentes():
-            # Se borran siempre sus chunks previos: un documento recién excluido desaparece sin reset.
-            self._borrar_documento(ruta.name)
-            if self.excluido(ruta):
-                logger.info("Excluido por INGEST_EXCLUDE: %s", ruta)
-                detalle.append(Omitido(documento=ruta.name, motivo="excluido"))
-                continue
-            if tipo == "adr" and self.es_plantilla(ruta):
-                logger.info("ADR omitido (plantilla, < %d caracteres): %s", self._settings.adr_min_chars, ruta.name)
-                detalle.append(Omitido(documento=ruta.name, motivo="muy corta"))
-                continue
-
-            if tipo == "pdf":
-                unidades, omitidos_doc = leer_pdf(ruta)
-                if not unidades:
-                    sin_texto.append(ruta.name)
-                paginas += len(unidades)
-            else:
-                unidades, omitidos_doc = leer_markdown(ruta)
-                secciones += len(unidades)
-            detalle.extend(omitidos_doc)
-
-            chunks = self.fragmentar(unidades)
-            if not chunks:
-                continue
-            total_chunks += self.indexar(chunks)
-            documentos += 1
-            logger.info("Indexado %s: %d unidades, %d chunks", ruta.name, len(unidades), len(chunks))
+            r = self.ingestar_archivo(ruta, tipo)
+            paginas += r.paginas
+            secciones += r.secciones
+            detalle.extend(r.omitidos)
+            if r.sin_texto:
+                sin_texto.append(r.documento)
+            if r.chunks:
+                total_chunks += r.chunks
+                documentos += 1
 
         return IngestResponse(
             documentos=documentos,

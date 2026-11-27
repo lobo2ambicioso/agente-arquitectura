@@ -1,8 +1,33 @@
-# Banco few-shot: tipo "calculo".
-# Los ejemplos de este banco NO deben coincidir con las preguntas de eval/preguntas.json.
+# Banco few-shot: tipo "calculo" (explicar el resultado de la herramienta de disponibilidad).
+# Plantilla con 3 ejemplos: completar hasta ~25. Tras editar, ejecutar POST /fewshot/index.
+# Reglas: ninguna pregunta puede coincidir con eval/preguntas.json (lo comprueba un test).
+# Las cifras de respuesta_ideal salen de POST /tools/availability con la topología descrita en notas:
+# si cambias la pregunta, recalcula. El LLM solo debe imitar el ESTILO; los números siempre los da la herramienta.
 tipo: calculo
 ejemplos:
   - id: calculo-001
-    pregunta: ""
-    contexto: ""
-    respuesta_esperada: ""
+    tipo: calculo
+    pregunta: "Tengo una API de 99.9% en serie con una base de datos de 99.95%, ¿qué disponibilidad tiene el sistema?"
+    respuesta_ideal: |
+      La disponibilidad del sistema es 99.85% (2.8241 nueves): unas 13.1356 horas de caída al año, o 65.6781 minutos al mes.
+      Al estar en serie, ambos componentes deben funcionar, así que el total queda por debajo del peor de ellos. La API y la base de datos son puntos únicos de falla; añadir redundancia a la API, el componente más débil, es lo que más mejoraría el resultado.
+    fuentes: ["Herramienta de disponibilidad"]
+    notas: "serie[api 0.999, bd 0.9995] -> 0.998501"
+
+  - id: calculo-002
+    tipo: calculo
+    pregunta: "Un balanceador de 99.99% reparte tráfico a dos instancias de aplicación de 99.5% en paralelo, ¿qué disponibilidad tengo?"
+    respuesta_ideal: |
+      La disponibilidad total es 99.9875% (3.9031 nueves), con unas 1.095 horas de caída al año, o 5.4749 minutos al mes.
+      Las dos instancias en paralelo suben su bloque a 0.999975, así que el límite lo pone el balanceador (0.9999), que además es el único punto único de falla.
+    fuentes: ["Herramienta de disponibilidad"]
+    notas: "serie[balanceador 0.9999, paralelo[app1 0.995, app2 0.995]] -> 0.999875"
+
+  - id: calculo-003
+    tipo: calculo
+    pregunta: "Mi base de datos tiene un MTBF de 1000 horas y un MTTR de 4 horas, ¿cuál es su disponibilidad?"
+    respuesta_ideal: |
+      Con MTBF = 1000 h y MTTR = 4 h, la disponibilidad es 99.602% (2.3997 nueves): unas 34.9004 horas de caída al año, o 174.502 minutos al mes.
+      Al ser el único componente, la base de datos es punto único de falla. Reducir el MTTR, es decir, reparar más rápido, mejora la disponibilidad igual que espaciar los fallos.
+    fuentes: ["Herramienta de disponibilidad"]
+    notas: "componente[bd mtbf 1000, mttr 4] -> 0.996016"

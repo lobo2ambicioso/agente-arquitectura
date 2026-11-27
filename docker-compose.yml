@@ -16,7 +16,8 @@ services:
       - ./corpus:/app/corpus
       - ./docs:/app/docs:ro   # docs/adr/*.md también se ingieren
       - ./traces:/app/traces
-      - ./data:/app/data   # trazas: data/traces/AAAA-MM-DD.jsonl
+      - ./data:/app/data   # trazas, manifiesto e historial de sync, bucket mock
+      - ./scripts:/app/scripts:ro   # scripts/mock_r2.py
     ports:
       - "127.0.0.1:8000:8000"
     restart: unless-stopped

@@ -2,7 +2,7 @@
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 
-from app.core.deps import get_ingestor, get_retriever
+from app.core.deps import get_ingestor, get_retriever, require_admin_key
 from app.modules.embeddings.client import EmbeddingsError
 from app.modules.rag.ingest import Ingestor
 from app.modules.rag.retriever import ColeccionNoExiste, Retriever
@@ -11,7 +11,7 @@ from app.modules.rag.schemas import Fragmento, IngestRequest, IngestResponse, St
 router = APIRouter(prefix="/rag", tags=["rag"])
 
 
-@router.post("/ingest", response_model=IngestResponse)
+@router.post("/ingest", response_model=IngestResponse, dependencies=[Depends(require_admin_key)])
 def ingest(req: IngestRequest | None = None, ingestor: Ingestor = Depends(get_ingestor)) -> IngestResponse:
     """Ingiere corpus/*.pdf, corpus/*.md y docs/adr/*.md en Qdrant. `reset` recrea la colección."""
     try:

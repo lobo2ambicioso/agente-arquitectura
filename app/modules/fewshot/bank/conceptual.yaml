@@ -1,8 +1,35 @@
-# Banco few-shot: tipo "conceptual".
-# Los ejemplos de este banco NO deben coincidir con las preguntas de eval/preguntas.json.
+# Banco few-shot: tipo "conceptual" (definiciones y teoría).
+# Plantilla con 3 ejemplos: completar hasta ~25. Tras editar, ejecutar POST /fewshot/index.
+# Reglas: ninguna pregunta puede coincidir con eval/preguntas.json (lo comprueba un test);
+# las citas [documento, ubicación] deben existir en el corpus.
 tipo: conceptual
 ejemplos:
   - id: conceptual-001
-    pregunta: ""
-    contexto: ""
-    respuesta_esperada: ""
+    tipo: conceptual
+    pregunta: "¿Qué es un atributo de calidad?"
+    respuesta_ideal: |
+      Un atributo de calidad es una propiedad del sistema que no describe qué hace, sino cómo lo hace: por ejemplo rendimiento, disponibilidad, seguridad, interoperabilidad o mantenibilidad [articulo_4.pdf, p. 2].
+      Para que no quede en términos ambiguos como "alta disponibilidad", el SEI pide especificarlo con un escenario de seis partes: fuente del estímulo, estímulo, entorno, artefacto, respuesta y medida de la respuesta [articulo_4.pdf, p. 2].
+    fuentes: ["articulo_4.pdf, p. 2"]
+    notas: "Define y da el mecanismo para concretarlo (escenario de 6 partes)."
+
+  - id: conceptual-002
+    tipo: conceptual
+    pregunta: "¿Qué significa confiabilidad (reliability) en una arquitectura en la nube?"
+    respuesta_ideal: |
+      En la nube, la confiabilidad agrupa atributos de calidad clásicos como la disponibilidad, la tolerancia a fallos y la recuperabilidad, y el pilar Reliability de AWS Well-Architected y el Azure Architecture Center los traducen en prácticas concretas de diseño y operación [articulo_5.pdf, p. 1].
+      Entre esas prácticas están las pruebas de carga, la inyección de fallos y los simulacros de recuperación periódicos [articulo_5.pdf, p. 3].
+    fuentes: ["articulo_5.pdf, p. 1", "articulo_5.pdf, p. 3"]
+    notas: "Relaciona el concepto con atributos de calidad y prácticas."
+
+  - id: conceptual-003
+    tipo: conceptual
+    pregunta: "¿Qué beneficios se esperan de la programación modular?"
+    respuesta_ideal: |
+      Parnas señala tres beneficios esperados [articulo_3.pdf, p. 2]:
+      - Gestión: se acorta el desarrollo porque grupos distintos trabajan en cada módulo con poca comunicación.
+      - Flexibilidad: se pueden hacer cambios drásticos en un módulo sin tocar los demás.
+      - Comprensibilidad: el sistema se puede estudiar módulo a módulo.
+      Aclara además que un "módulo" es una asignación de responsabilidades, no un subprograma [articulo_3.pdf, p. 2].
+    fuentes: ["articulo_3.pdf, p. 2"]
+    notas: "Fuente en inglés traducida y sintetizada; lista corta."

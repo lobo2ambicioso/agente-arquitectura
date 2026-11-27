@@ -50,8 +50,38 @@ class Settings(BaseSettings):
     # Un ADR con menos caracteres de texto real (sin encabezados) se considera plantilla sin rellenar.
     adr_min_chars: int = 200
 
-    # Few-shot y trazas
+    # Few-shot dinámico (Ruta 2): ejemplos del banco insertados en la redacción de RAG y TOOL.
+    fewshot_enabled: bool = True
+    fewshot_n: int = Field(3, ge=0, le=10)
     fewshot_bank_dir: Path = Path("app/modules/fewshot/bank")
+    qdrant_fewshot_collection: str = "fewshot"
+
+    # Almacenamiento del corpus (Cloudflare R2, S3-compatible). Los archivos se suben a mano a R2;
+    # el servidor solo descarga a CORPUS_DIR y reindexa lo que cambió.
+    storage_backend: Literal["r2", "mock"] = "mock"
+    r2_account_id: str = ""
+    r2_access_key_id: str = ""
+    r2_secret_access_key: SecretStr | None = None
+    r2_bucket: str = ""
+    r2_prefix: str = "corpus/"
+    mock_r2_dir: Path = Path("data/mock_r2")  # bucket simulado: data/mock_r2/<R2_PREFIX>
+
+    # Sincronización R2 -> corpus/ (cron en el servicio "agente")
+    sync_enabled: bool = True
+    sync_interval_hours: float = Field(5, gt=0)
+    sync_on_startup: bool = True
+    sync_manifest_path: Path = Path("data/sync_manifest.json")
+    sync_history_path: Path = Path("data/sync_history.jsonl")
+
+    # Protege /sync/* y POST /rag/ingest (header X-API-Key). Sin valor, esos endpoints responden 503.
+    admin_api_key: SecretStr | None = None
+
+    @property
+    def r2_endpoint_url(self) -> str:
+        """https://<R2_ACCOUNT_ID>.r2.cloudflarestorage.com"""
+        return f"https://{self.r2_account_id}.r2.cloudflarestorage.com"
+
+    # Trazas
     # Un fichero JSONL por día: data/traces/AAAA-MM-DD.jsonl
     traces_dir: Path = Path("data/traces")
 
