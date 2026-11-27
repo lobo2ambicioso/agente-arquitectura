@@ -11,6 +11,7 @@ import time
 import uuid
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Literal
 
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 from pypdf import PdfReader
@@ -18,7 +19,9 @@ from qdrant_client import QdrantClient, models
 
 from app.core.config import Settings
 from app.modules.embeddings.client import EmbeddingsClient
-from app.modules.rag.schemas import IngestResponse
+from app.modules.rag.schemas import IngestResponse, Omitido
+
+TipoFuente = Literal["pdf", "md", "adr"]
 
 logger = logging.getLogger(__name__)
 
@@ -39,6 +42,8 @@ class Unidad:
     pagina: int | None
     seccion: str | None
     texto: str
+    encabezado: str | None = None
+    """Línea de encabezado Markdown ("## Decisión"); se antepone a cada chunk de la sección."""
 
 
 @dataclass(frozen=True)
@@ -88,24 +93,54 @@ def limpiar_texto(texto: str, unir_lineas: bool = True) -> str:
     return texto.strip()
 
 
-def leer_pdf(ruta: Path) -> tuple[list[Unidad], int]:
-    """Lee un PDF página por página (base 1). Devuelve (unidades con texto, páginas vacías)."""
+def pagina_tiene_imagenes(page: object) -> bool:
+    """True si los recursos de la página incluyen algún XObject de tipo /Image.
+
+    Inspecciona el diccionario sin decodificar las imágenes (más barato que page.images).
+    """
+    try:
+        recursos = page.get("/Resources")  # type: ignore[attr-defined]
+        recursos = recursos.get_object() if recursos is not None else None
+        xobjects = recursos.get("/XObject") if recursos is not None else None
+        if xobjects is None:
+            return False
+        xobjects = xobjects.get_object()
+        return any(xobjects[n].get_object().get("/Subtype") == "/Image" for n in xobjects)
+    except Exception:  # PDF malformado o página sin diccionario: no bloquea la ingesta
+        return False
+
+
+def leer_pdf(ruta: Path) -> tuple[list[Unidad], list[Omitido]]:
+    """Lee un PDF página por página (base 1). Devuelve (unidades con texto, páginas omitidas).
+
+    Una página sin texto pero con imágenes se marca "posible escaneada" (requiere OCR).
+    """
     reader = PdfReader(ruta)
     unidades: list[Unidad] = []
-    vacias = 0
+    omitidos: list[Omitido] = []
     for numero, page in enumerate(reader.pages, start=1):
         texto = limpiar_texto(page.extract_text() or "")
-        if not texto:
-            vacias += 1
+        if texto:
+            unidades.append(Unidad(ruta.name, numero, None, texto))
             continue
-        unidades.append(Unidad(ruta.name, numero, None, texto))
+        if pagina_tiene_imagenes(page):
+            logger.warning("%s p. %d: sin texto pero con imágenes (posible escaneada)", ruta.name, numero)
+            omitidos.append(Omitido(documento=ruta.name, pagina=numero, motivo="posible escaneada"))
+        else:
+            omitidos.append(Omitido(documento=ruta.name, pagina=numero, motivo="vacía"))
     if not unidades:
         logger.warning("El PDF %s no tiene texto extraíble (¿escaneado? requiere OCR)", ruta.name)
-    return unidades, vacias
+    return unidades, omitidos
 
 
-def leer_markdown(ruta: Path) -> tuple[list[Unidad], int]:
-    """Divide un Markdown en secciones por encabezado. Devuelve (secciones con contenido, vacías).
+def texto_real_markdown(texto: str) -> str:
+    """Texto de un Markdown sin líneas de encabezado ni espacios sobrantes (para detectar plantillas)."""
+    lineas = [ln for ln in texto.splitlines() if not _HEADING_RE.match(ln)]
+    return re.sub(r"\s+", " ", " ".join(lineas)).strip()
+
+
+def leer_markdown(ruta: Path) -> tuple[list[Unidad], list[Omitido]]:
+    """Divide un Markdown en secciones por encabezado. Devuelve (secciones con contenido, secciones vacías).
 
     La sección de cada unidad es el último encabezado visto; el texto incluye esa línea de
     encabezado para dar contexto. Se ignoran los '#' dentro de bloques de código.
@@ -122,15 +157,23 @@ def leer_markdown(ruta: Path) -> tuple[list[Unidad], int]:
             secciones[-1][1].append(linea)
 
     unidades: list[Unidad] = []
-    vacias = 0
+    omitidos: list[Omitido] = []
     for seccion, lineas in secciones:
         cuerpo = lineas[1:] if seccion is not None else lineas
         if not "\n".join(cuerpo).strip():
             if seccion is not None:
-                vacias += 1
+                omitidos.append(Omitido(documento=ruta.name, seccion=seccion, motivo="vacía"))
             continue
-        unidades.append(Unidad(ruta.name, None, seccion, limpiar_texto("\n".join(lineas), unir_lineas=False)))
-    return unidades, vacias
+        unidades.append(
+            Unidad(
+                ruta.name,
+                None,
+                seccion,
+                limpiar_texto("\n".join(cuerpo), unir_lineas=False),
+                encabezado=lineas[0].strip() if seccion is not None else None,
+            )
+        )
+    return unidades, omitidos
 
 
 def formatear_ubicacion(pagina: int | None, seccion: str | None) -> str:
@@ -159,11 +202,23 @@ class Ingestor:
         )
 
     # ------------------------------------------------------------------ fuentes
-    def fuentes(self) -> list[Path]:
-        """corpus/*.pdf, corpus/*.md y docs/adr/*.md, en orden estable."""
+    def fuentes(self) -> list[tuple[Path, TipoFuente]]:
+        """corpus/*.pdf, corpus/*.md y docs/adr/*.md, en orden estable (incluye los excluidos)."""
         corpus, adr = self._settings.corpus_dir, self._settings.adr_dir
-        rutas = [*sorted(corpus.glob("*.pdf")), *sorted(corpus.glob("*.md")), *sorted(adr.glob("*.md"))]
-        return [r for r in rutas if r.is_file()]
+        rutas: list[tuple[Path, TipoFuente]] = [
+            *((r, "pdf") for r in sorted(corpus.glob("*.pdf"))),
+            *((r, "md") for r in sorted(corpus.glob("*.md"))),
+            *((r, "adr") for r in sorted(adr.glob("*.md"))),
+        ]
+        return [(r, t) for r, t in rutas if r.is_file()]
+
+    def excluido(self, ruta: Path) -> bool:
+        """True si la ruta coincide con algún patrón de INGEST_EXCLUDE (comparado desde la derecha)."""
+        return any(ruta.match(patron) for patron in self._settings.ingest_exclude)
+
+    def es_plantilla(self, ruta: Path) -> bool:
+        """True si el Markdown tiene menos de ADR_MIN_CHARS de texto real (sin encabezados)."""
+        return len(texto_real_markdown(ruta.read_text(encoding="utf-8"))) < self._settings.adr_min_chars
 
     # ------------------------------------------------------------------ chunking
     def fragmentar(self, unidades: list[Unidad]) -> list[Chunk]:
@@ -175,7 +230,16 @@ class Ingestor:
         contadores: dict[tuple[str, int | None], int] = {}
         chunks: list[Chunk] = []
         for u in unidades:
-            for texto in self._splitter.split_text(u.texto):
+            prefijo = f"{u.encabezado}\n\n" if u.encabezado else ""
+            splitter = self._splitter
+            if prefijo:
+                # El encabezado va en cada chunk de la sección; se descuenta para no superar CHUNK_SIZE.
+                size = max(self._settings.chunk_size - len(prefijo), 100)
+                splitter = RecursiveCharacterTextSplitter(
+                    chunk_size=size, chunk_overlap=min(self._settings.chunk_overlap, size // 2)
+                )
+            for cuerpo in splitter.split_text(u.texto):
+                texto = prefijo + cuerpo
                 clave = (u.documento, u.pagina)
                 idx = contadores.get(clave, 0)
                 contadores[clave] = idx + 1
@@ -242,21 +306,32 @@ class Ingestor:
         inicio = time.perf_counter()
         self.asegurar_coleccion(reset)
 
-        documentos = paginas = secciones = total_chunks = omitidos = 0
+        documentos = paginas = secciones = total_chunks = 0
         sin_texto: list[str] = []
-        for ruta in self.fuentes():
-            if ruta.suffix.lower() == ".pdf":
-                unidades, vacias = leer_pdf(ruta)
+        detalle: list[Omitido] = []
+        for ruta, tipo in self.fuentes():
+            # Se borran siempre sus chunks previos: un documento recién excluido desaparece sin reset.
+            self._borrar_documento(ruta.name)
+            if self.excluido(ruta):
+                logger.info("Excluido por INGEST_EXCLUDE: %s", ruta)
+                detalle.append(Omitido(documento=ruta.name, motivo="excluido"))
+                continue
+            if tipo == "adr" and self.es_plantilla(ruta):
+                logger.info("ADR omitido (plantilla, < %d caracteres): %s", self._settings.adr_min_chars, ruta.name)
+                detalle.append(Omitido(documento=ruta.name, motivo="muy corta"))
+                continue
+
+            if tipo == "pdf":
+                unidades, omitidos_doc = leer_pdf(ruta)
                 if not unidades:
                     sin_texto.append(ruta.name)
                 paginas += len(unidades)
             else:
-                unidades, vacias = leer_markdown(ruta)
+                unidades, omitidos_doc = leer_markdown(ruta)
                 secciones += len(unidades)
-            omitidos += vacias
+            detalle.extend(omitidos_doc)
 
             chunks = self.fragmentar(unidades)
-            self._borrar_documento(ruta.name)
             if not chunks:
                 continue
             total_chunks += self.indexar(chunks)
@@ -268,8 +343,9 @@ class Ingestor:
             paginas=paginas,
             secciones=secciones,
             chunks=total_chunks,
-            omitidos=omitidos,
+            omitidos=len(detalle),
             documentos_sin_texto=sin_texto,
+            detalle_omitidos=detalle,
             duracion_s=round(time.perf_counter() - inicio, 2),
         )
 

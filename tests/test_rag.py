@@ -13,6 +13,7 @@ from app.modules.embeddings.client import EmbeddingsClient, EmbeddingsError, Oll
 from app.modules.rag import ingest as ingest_mod
 from app.modules.rag.ingest import Ingestor, Unidad, chunk_id, leer_markdown, limpiar_texto
 from app.modules.rag.retriever import ColeccionNoExiste, Retriever
+from app.modules.rag.schemas import Omitido
 
 DIM = 8
 
@@ -32,12 +33,29 @@ class FakeEmbeddings(EmbeddingsClient):
         return [[b / 255 + 0.01 for b in hashlib.sha256(t.encode()).digest()[:DIM]] for t in texts]
 
 
+class _PdfObj(dict):
+    """Imita un objeto indirecto de pypdf (dict con get_object())."""
+
+    def get_object(self) -> "_PdfObj":
+        return self
+
+
 class FakePage:
-    def __init__(self, texto: str) -> None:
+    def __init__(self, texto: str, imagenes: bool = False) -> None:
         self._texto = texto
+        self._imagenes = imagenes
 
     def extract_text(self) -> str:
         return self._texto
+
+    def get(self, clave: str):
+        if clave == "/Resources" and self._imagenes:
+            return _PdfObj({"/XObject": _PdfObj({"/Im0": _PdfObj({"/Subtype": "/Image"})})})
+        return None
+
+
+ADR_REAL = "# ADR-001\n\n## Decisión\n\n" + "Usamos Qdrant como base vectorial por su filtrado de payload. " * 4 + "\n"
+ADR_PLANTILLA = "# ADR-002\n\n- Estado: Propuesto\n- Fecha:\n\n## Contexto\n\n## Decisión\n"
 
 
 @pytest.fixture
@@ -51,7 +69,9 @@ def entorno(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
         "La disponibilidad es la proporción de tiempo operativo.\n\n```bash\n# no es encabezado\n```\n",
         encoding="utf-8",
     )
-    (adr / "ADR-001.md").write_text("# ADR-001\n\n## Decisión\n\nUsamos Qdrant.\n", encoding="utf-8")
+    (corpus / "README.md").write_text("# Corpus\n\nInstrucciones de carga.\n", encoding="utf-8")
+    (adr / "ADR-001.md").write_text(ADR_REAL, encoding="utf-8")
+    (adr / "ADR-002.md").write_text(ADR_PLANTILLA, encoding="utf-8")
 
     paginas = {
         "libro.pdf": [
@@ -117,9 +137,9 @@ def test_chunking_no_mezcla_paginas(entorno) -> None:
 
 def test_markdown_secciones(entorno) -> None:
     settings, _, _ = entorno
-    unidades, vacias = leer_markdown(settings.corpus_dir / "notas.md")
+    unidades, omitidos = leer_markdown(settings.corpus_dir / "notas.md")
     assert [u.seccion for u in unidades] == ["Notas", "Disponibilidad"]
-    assert vacias == 1
+    assert omitidos == [Omitido(documento="notas.md", seccion="Vacía", motivo="vacía")]
     assert all(u.pagina is None for u in unidades)
     assert "# no es encabezado" in unidades[1].texto
 
@@ -131,11 +151,18 @@ def test_ingesta_metadatos_y_resumen(entorno) -> None:
     settings, qdrant, emb = entorno
     resumen = Ingestor(settings, emb, qdrant).ingestar()
 
-    assert resumen.documentos == 3
+    assert resumen.documentos == 3  # libro.pdf, notas.md, ADR-001.md
     assert resumen.paginas == 2  # p.1 y p.3 del PDF
     assert resumen.secciones == 3  # Notas, Disponibilidad, Decisión
-    assert resumen.omitidos == 3  # p.2 vacía + "Vacía" + "ADR-001" sin cuerpo
     assert resumen.documentos_sin_texto == []
+    assert resumen.detalle_omitidos == [
+        Omitido(documento="libro.pdf", pagina=2, motivo="vacía"),
+        Omitido(documento="README.md", motivo="excluido"),
+        Omitido(documento="notas.md", seccion="Vacía", motivo="vacía"),
+        Omitido(documento="ADR-001.md", seccion="ADR-001", motivo="vacía"),
+        Omitido(documento="ADR-002.md", motivo="muy corta"),
+    ]
+    assert resumen.omitidos == 5
 
     info = qdrant.get_collection("test").config.params.vectors
     assert info.size == DIM and info.distance.value == "Cosine"
@@ -152,9 +179,56 @@ def test_ingesta_metadatos_y_resumen(entorno) -> None:
     assert p3["texto"] == "arquitectura de software con saltos"
     assert p3["seccion"] is None
 
-    adr = [p.payload for p in puntos if p.payload["documento"] == "ADR-001.md"]
-    assert adr == [{"documento": "ADR-001.md", "pagina": None, "seccion": "Decisión", "chunk_index": 0,
-                    "texto": "## Decisión\n\nUsamos Qdrant."}]
+    adr = sorted((p.payload for p in puntos if p.payload["documento"] == "ADR-001.md"), key=lambda p: p["chunk_index"])
+    assert adr and all(p["seccion"] == "Decisión" and p["pagina"] is None for p in adr)
+    assert [p["chunk_index"] for p in adr] == list(range(len(adr)))
+    assert len(adr) > 1, "la sección debería ocupar varios chunks"
+    for p in adr:  # cada chunk lleva su encabezado y contenido; ninguno es solo el encabezado
+        assert p["texto"].startswith("## Decisión\n\n") and len(p["texto"]) > len("## Decisión\n\n")
+        assert len(p["texto"]) <= settings.chunk_size
+    documentos = {p.payload["documento"] for p in puntos}
+    assert "README.md" not in documentos and "ADR-002.md" not in documentos
+
+
+def test_excluir_y_plantilla_configurables(entorno) -> None:
+    settings, qdrant, emb = entorno
+    ing = Ingestor(settings, emb, qdrant)
+    assert ing.excluido(settings.corpus_dir / "README.md")
+    assert not ing.excluido(settings.corpus_dir / "notas.md")
+    assert ing.es_plantilla(settings.adr_dir / "ADR-002.md")
+    assert not ing.es_plantilla(settings.adr_dir / "ADR-001.md")
+
+    abierto = settings.model_copy(update={"ingest_exclude": ["*/notas.md"], "adr_min_chars": 0})
+    resumen = Ingestor(abierto, emb, qdrant).ingestar()
+    motivos = {(o.documento, o.motivo) for o in resumen.detalle_omitidos}
+    assert ("notas.md", "excluido") in motivos
+    assert ("README.md", "excluido") not in motivos
+    assert ("ADR-002.md", "muy corta") not in motivos
+
+
+def test_excluir_retira_documento_ya_indexado(entorno) -> None:
+    settings, qdrant, emb = entorno
+    Ingestor(settings.model_copy(update={"ingest_exclude": []}), emb, qdrant).ingestar()
+    assert any(p.payload["documento"] == "README.md" for p in _puntos(qdrant))
+    Ingestor(settings, emb, qdrant).ingestar()
+    assert not any(p.payload["documento"] == "README.md" for p in _puntos(qdrant))
+
+
+def test_pagina_escaneada(entorno, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture) -> None:
+    settings, qdrant, emb = entorno
+
+    class ConImagen:
+        def __init__(self, ruta: Path) -> None:
+            self.pages = [FakePage("texto normal"), FakePage("", imagenes=True), FakePage("")]
+
+    monkeypatch.setattr(ingest_mod, "PdfReader", ConImagen)
+    resumen = Ingestor(settings, emb, qdrant).ingestar()
+    pdf = [o for o in resumen.detalle_omitidos if o.documento == "libro.pdf"]
+    assert pdf == [
+        Omitido(documento="libro.pdf", pagina=2, motivo="posible escaneada"),
+        Omitido(documento="libro.pdf", pagina=3, motivo="vacía"),
+    ]
+    assert "posible escaneada" in caplog.text
 
 
 def test_reingesta_no_duplica(entorno) -> None:
@@ -194,7 +268,10 @@ def test_search_y_stats(entorno) -> None:
     assert retriever.stats().existe is False
 
     Ingestor(settings, emb, qdrant).ingestar()
-    texto_exacto = "## Decisión\n\nUsamos Qdrant."
+    texto_exacto = next(
+        p.payload["texto"] for p in _puntos(qdrant)
+        if p.payload["documento"] == "ADR-001.md" and p.payload["chunk_index"] == 0
+    )
     resultados = retriever.search(texto_exacto, k=3)
     assert len(resultados) == 3
     assert resultados[0].documento == "ADR-001.md"

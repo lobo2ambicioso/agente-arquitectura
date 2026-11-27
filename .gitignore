@@ -1,19 +1,81 @@
 # Entorno y secretos
 .env
+.env.*
+!.env.example
 .venv/
 venv/
+*.pem
+*.key
+secrets/
 
 # Python
 __pycache__/
 *.py[cod]
-.pytest_cache/
+*.so
+*.egg
 *.egg-info/
+.eggs/
+build/
+dist/
+pip-wheel-metadata/
+.python-version
 
-# Datos generados
+# Tests y calidad de código
+.pytest_cache/
+.coverage
+.coverage.*
+htmlcov/
+coverage.xml
+.tox/
+.nox/
+.mypy_cache/
+.ruff_cache/
+.pyright/
+.hypothesis/
+
+# Notebooks
+.ipynb_checkpoints/
+
+# Datos generados del RAG (índices vectoriales y bases locales)
+chroma/
+vectorstore/
+embeddings_cache/
+*.faiss
+*.index
+*.sqlite
+*.db
+
+# Trazas (se conserva solo la carpeta)
+traces/*
+!traces/.gitkeep
 traces/*.jsonl
+
+# Salidas de evaluación
+eval/results/
+
+# Corpus (solo se versionan fuentes.md y README.md)
 corpus/*.pdf
+corpus/*.docx
+corpus/*.txt
+
+# Logs y temporales
+*.log
+logs/
+tmp/
+*.tmp
+*.bak
+*.swp
+
+# Docker
+docker-compose.override.yml
+data/
+ollama_data/
 
 # Editor / SO
 .vscode/
 .idea/
+*.code-workspace
 .DS_Store
+Thumbs.db
+desktop.ini
+.claude/settings.local.json

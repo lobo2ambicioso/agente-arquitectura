@@ -1,6 +1,19 @@
 """DTOs del módulo RAG."""
 
+from typing import Literal
+
 from pydantic import BaseModel, Field
+
+MotivoOmision = Literal["vacía", "muy corta", "excluido", "posible escaneada"]
+
+
+class Omitido(BaseModel):
+    """Documento, página o sección que no se indexó."""
+
+    documento: str
+    pagina: int | None = None
+    seccion: str | None = None
+    motivo: MotivoOmision
 
 
 class Fragmento(BaseModel):
@@ -25,8 +38,9 @@ class IngestResponse(BaseModel):
     paginas: int = Field(..., description="Páginas de PDF con texto")
     secciones: int = Field(..., description="Secciones Markdown con contenido")
     chunks: int
-    omitidos: int = Field(..., description="Páginas/secciones vacías omitidas")
+    omitidos: int = Field(..., description="Número de entradas en detalle_omitidos")
     documentos_sin_texto: list[str] = Field(default_factory=list, description="PDFs sin texto (¿escaneados?)")
+    detalle_omitidos: list[Omitido] = Field(default_factory=list)
     duracion_s: float
 
 

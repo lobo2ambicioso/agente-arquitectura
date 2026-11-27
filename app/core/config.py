@@ -42,6 +42,11 @@ class Settings(BaseSettings):
     chunk_overlap: int = 150
     corpus_dir: Path = Path("corpus")
     adr_dir: Path = Path("docs/adr")
+    # Patrones excluidos de la ingesta (glob, comparado desde la derecha: "corpus/README.md", "*.draft.md").
+    # En .env como JSON: INGEST_EXCLUDE=["corpus/README.md","corpus/fuentes.md"]
+    ingest_exclude: list[str] = ["corpus/README.md", "corpus/fuentes.md"]
+    # Un ADR con menos caracteres de texto real (sin encabezados) se considera plantilla sin rellenar.
+    adr_min_chars: int = 200
 
     # Few-shot y trazas
     fewshot_bank_dir: Path = Path("app/modules/fewshot/bank")
