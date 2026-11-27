@@ -20,7 +20,7 @@ class Settings(BaseSettings):
     telegram_bot_token: SecretStr | None = None
 
     # LLM
-    llm_provider: Literal["openrouter", "ollama"] = "openrouter"
+    llm_provider: Literal["ollama", "openrouter"] = "ollama"
     openrouter_api_key: SecretStr | None = None
     openrouter_base_url: str = "https://openrouter.ai/api/v1"
     llm_model_classifier: str = ""

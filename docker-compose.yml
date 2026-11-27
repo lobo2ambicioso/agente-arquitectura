@@ -52,12 +52,19 @@ services:
       retries: 20
     restart: unless-stopped
 
-  # Ejecución única: descarga el modelo de embeddings en el volumen de ollama.
+  # Ejecución única: descarga bge-m3 y, si están definidos en .env, los modelos LLM.
   ollama-init:
     image: ollama/ollama:latest
+    <<: *app-env
     environment:
       - OLLAMA_HOST=http://ollama:11434
-    entrypoint: ["ollama", "pull", "bge-m3"]
+    entrypoint:
+      - sh
+      - -c
+      - |
+        set -e
+        ollama pull bge-m3
+        for m in $${LLM_MODEL_CLASSIFIER:-} $${LLM_MODEL_ANSWER:-}; do ollama pull "$$m"; done
     depends_on:
       ollama:
         condition: service_healthy
