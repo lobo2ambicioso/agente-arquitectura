@@ -11,6 +11,7 @@ from qdrant_client import QdrantClient
 
 from app.core.config import Settings, get_settings
 from app.modules.agent.classifier import Classifier
+from app.modules.agent.extractor import TopologyExtractor
 from app.modules.chat.service import ChatService
 from app.modules.embeddings.client import EmbeddingsClient, create_embeddings_client
 from app.modules.fewshot.selector import FewShotSelector
@@ -109,9 +110,14 @@ def get_classifier(llm: LLMClient = Depends(get_llm_classifier)) -> Classifier:
     return Classifier(llm)
 
 
+def get_extractor(llm: LLMClient = Depends(get_llm_classifier)) -> TopologyExtractor:
+    """Extractor de topología de disponibilidad (usa LLM_MODEL_CLASSIFIER)."""
+    return TopologyExtractor(llm)
+
+
 def get_trace_store(settings: Settings = Depends(get_settings)) -> TraceStore:
-    """Almacén de trazas JSONL."""
-    return TraceStore(settings.traces_path)
+    """Almacén de trazas JSONL (un fichero por día en TRACES_DIR)."""
+    return TraceStore(settings.traces_dir)
 
 
 def get_chat_service(

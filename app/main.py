@@ -6,6 +6,7 @@ from fastapi import Depends, FastAPI
 
 from app.core.config import Settings, get_settings
 from app.core.health import check_services
+from app.modules.agent.router import router as agent_router
 from app.modules.chat.router import router as chat_router
 from app.modules.llm.router import router as llm_router
 from app.modules.rag.router import router as rag_router
@@ -29,6 +30,7 @@ def create_app() -> FastAPI:
     app.include_router(rag_router)
     app.include_router(llm_router)
     app.include_router(tools_router)
+    app.include_router(agent_router)
 
     @app.get("/health", tags=["health"])
     async def health(settings: Settings = Depends(get_settings)) -> dict[str, str | bool]:

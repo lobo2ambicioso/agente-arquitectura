@@ -1,0 +1,182 @@
+[
+  {
+    "pregunta": "¿Qué es el ocultamiento de información?",
+    "clasificacion": {
+      "tipo": "conceptual",
+      "confianza": 0.9,
+      "razon": "Es una definición o teoría de un concepto relacionado con la arquitectura de software.",
+      "origen": "llm"
+    },
+    "decision": {
+      "accion": "rag",
+      "motivo": "Hay fragmentos del corpus con score ≥ RAG_MIN_SCORE.",
+      "regla": "R4"
+    },
+    "topologia": null,
+    "fragmentos": [
+      {
+        "documento": "articulo_3.pdf",
+        "seccion_pagina": "p. 4",
+        "texto": "This is the most common approach to decomposition or modularization. It is an outgrowth of all programmer training which teaches us that we should begin with a rough flowchart and move from there to a detailed implementation. The flowchart was a useful abstraction for systems with on the order of 5,000-10,000 instructions, but as we move beyond that it does not appear to be sufficient; something additional is needed. The second decomposition was made using 'finformation hiding\" [4] as a criterion. The modules no longer correspond to steps in the processing. The line storage module, for example, is used in almost every action by the system. Alphabetization may or may not correspond to a phase in the processing according to the method used. Similarly, circular shift might, in some circumstances, not make any table at all but calculate each character as demanded. Every module in the second decomposition is characterized by its knowledge of a design decision which it hides from all",
+        "score": 0.53227484
+      },
+      {
+        "documento": "articulo_3.pdf",
+        "seccion_pagina": "p. 4",
+        "texto": "make it more feasible to have several distinct sequences in the same software structure. 3. The formats of control blocks used in queues in operating systems and similar programs must be hidden within a \"control block module.\" It is conventional to make such formats the interfaces between various modules. Because design evolution forces frequent changes on control block formats such a decision often proves extremely costly. 4. Character codes, alphabetic orderings, and similar data should be hidden in a module for greatest flexibility. 5. The sequence in which certain items will be processed should (as far as practical) be hidden within a single module. Various changes ranging from equipCommunications December 1972 of Volume 15 the ACM Number 12",
+        "score": 0.5061915
+      },
+      {
+        "documento": "articulo_1.pdf",
+        "seccion_pagina": "p. 3",
+        "texto": "y eliminación de videos. 3) Paquete: Administración de información. En este paquete se implementa la funcionalidad para la administración de toda la información que maneja el sistema ATENEA.",
+        "score": 0.45753685
+      },
+      {
+        "documento": "articulo_3.pdf",
+        "seccion_pagina": "p. 3",
+        "texto": "In a number of circumstances it would be advantageous to distribute the computation involved in alphabetization over the time required to produce the index. By looking at these changes we can see the differences between the two modularizations. The first change is confined to one module in both decompositions. For the first decomposition the second change would result in changes in every module! The same is true of the third change. In the first decomposition the format of the line storage in core must be used by all of the programs. In the second decomposition the story is entirely different. Knowledge of the exact way that the lines are stored is entirely hidden from all but module 1. Any change in the manner of storage can be confined to that module! In some versions of this system there was an additional module in the decomposition. A symbol table module (as specified in [3]) was used within the line storage module. This fact was completely invisible to the rest of the system. The",
+        "score": 0.44523057
+      },
+      {
+        "documento": "articulo_3.pdf",
+        "seccion_pagina": "p. 4",
+        "texto": "each character as demanded. Every module in the second decomposition is characterized by its knowledge of a design decision which it hides from all others. Its interface or definition was chosen to reveal as little as possible about its inner workings. 1056 Improvement in Circular Shift Module To illustrate the impact of such a criterion let us take a closer look at the design of the circular shift module from the second decomposition. Hindsight now suggests that this definition reveals more information than necessary. While we carefully hid the method of storing or calculating the list of circular shifts, we specified an order to that list. Programs could be effectively written if we specified only (I) that the lines indicated in circular shift's current definition will all exist in the table, (2) that no one of them would be included twice, and (3) that an additional function existed which would allow us to identify the original line given the shift. By prescribing the order for the",
+        "score": 0.4363274
+      }
+    ],
+    "latencias_ms": {
+      "clasificar": 1515,
+      "recuperar": 1670
+    },
+    "traza_id": "a6986ee95dc54638a4b56a18d2de17d9"
+  },
+  {
+    "pregunta": "Tengo 2 servidores web en paralelo de 99.9% y una BD de 99.95% en serie, ¿qué disponibilidad tengo?",
+    "clasificacion": {
+      "tipo": "calculo",
+      "confianza": 1.0,
+      "razon": "Regla de cálculo: contiene números y la palabra 'paralelo'.",
+      "origen": "reglas"
+    },
+    "decision": {
+      "accion": "tool",
+      "motivo": "Pregunta de cálculo: se usa la herramienta de disponibilidad.",
+      "regla": "R1"
+    },
+    "topologia": {
+      "topologia": {
+        "nombre": "sistema",
+        "tipo": "serie",
+        "elementos": [
+          {
+            "nombre": "web",
+            "tipo": "paralelo",
+            "elementos": [
+              {
+                "nombre": "web1",
+                "tipo": "componente",
+                "disponibilidad": 0.999,
+                "mtbf": null,
+                "mttr": null
+              },
+              {
+                "nombre": "web2",
+                "tipo": "componente",
+                "disponibilidad": 0.999,
+                "mtbf": null,
+                "mttr": null
+              }
+            ]
+          },
+          {
+            "nombre": "bd",
+            "tipo": "componente",
+            "disponibilidad": 0.9995,
+            "mtbf": null,
+            "mttr": null
+          }
+        ]
+      },
+      "horas_periodo": 8760.0
+    },
+    "fragmentos": [],
+    "latencias_ms": {
+      "clasificar": 0,
+      "extraer": 2049
+    },
+    "traza_id": "f9f39eff46794f30b4014c8cd9c60d35"
+  },
+  {
+    "pregunta": "¿Monolito o microservicios para un equipo de 3 personas?",
+    "clasificacion": {
+      "tipo": "tradeoff",
+      "confianza": 0.9,
+      "razon": "La pregunta compara dos enfoques arquitectónicos en función del tamaño del equipo.",
+      "origen": "llm"
+    },
+    "decision": {
+      "accion": "rag",
+      "motivo": "Hay fragmentos del corpus con score ≥ RAG_MIN_SCORE.",
+      "regla": "R4"
+    },
+    "topologia": null,
+    "fragmentos": [
+      {
+        "documento": "articulo_2.pdf",
+        "seccion_pagina": "p. 3",
+        "texto": "○ Requerimientos de escalabilidad. ○ Equipos de desarrollo de mediano/gran tamaño (5-200 personas). ○ Múltiples clientes (aplicaciones web, mobile, otros sistemas). ○ Grandes volúmenes de datos. ○ Seguridad. Protocolo de autenticación. Soluciones de autorización de operaciones y de datos. Unidad 4: Layers en Modelo monolito ● Evolución de las arquitecturas en capas. ● Descripción de las capas principales. ● ¿Cuándo es útil? Ventajas y desventajas. ● Que eventos dispararon la aparición de modelos alternativos al monolito. Unidad 5: Modelo basado en Microservicios: ● Características del modelo. Ventajas y desventajas. ● Objetivos principales y problemas que resuelve. ● ¿Cuándo usar microservicios? ● Estrategias de modularización. ● Estrategias de modularización del modelo de dominio. ● Ciclo de vida ● Diseño de interfaces ○ data on the inside vs data on the outside ○ evolución de las APIs ● Desafíos y problemas frecuentes a resolver con microservicios. Unidad 6: Interoperabilidad e",
+        "score": 0.5653626
+      },
+      {
+        "documento": "articulo_2.pdf",
+        "seccion_pagina": "p. 6",
+        "texto": "TP3. Diseño e implementación de arquitectura de Microservicio. 12 Revisión/Consulta del avance del ejercicio planteado TP3. 13 15/06/2023 Seminario: Presentación de los grupos de alumnos sobre el TP3. 14 Exposición teórica de los siguientes temas: Evolución y mantenibilidad de arquitectura ● Casos típicos de evolución de un sistema ● Cómo se implementa en un monolito ● Cómo se implementa con microservicios ⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯ Calle 50 y 120 - C.P. 1900 - La Plata Pág.6 de 7 TEL-FAX: (54) 221-4277270/71 www.info.unlp.edu.ar",
+        "score": 0.5224396
+      },
+      {
+        "documento": "articulo_2.pdf",
+        "seccion_pagina": "p. 6",
+        "texto": "Seminario: Presentación de los grupos de alumnos sobre el TP2. 9 Exposición teórica de los siguientes temas: Modelo basado en Microservicios: ● Características del modelo. Ventajas y desventajas. ● Objetivos principales y problemas que resuelve. ● ¿Cuándo usar microservicios? ● Estrategias de modularización. ● Estrategias de modularización del modelo de dominio. ● Ciclo de vida ● Diseño de interfaces ● Desafíos y problemas frecuentes a resolver con microservicios. 10 Exposición teórica de los siguientes temas: Interoperabilidad e integración ● Seguridad ● Invocación de servicios privados y públicos ● Invocación sincrónica y asincrónica. ● Protocolos y formatos ● Protocolos de interoperabilidad específicos de dominio. ● ESB 11 Exposición teórica de los siguientes temas: Infraestructura ● Serverless ● Estado ● Distribución ● Contenedores Presentación TP3. Diseño e implementación de arquitectura de Microservicio. 12 Revisión/Consulta del avance del ejercicio planteado TP3. 13 15/06/2023",
+        "score": 0.5159654
+      },
+      {
+        "documento": "articulo_2.pdf",
+        "seccion_pagina": "p. 3",
+        "texto": "inside vs data on the outside ○ evolución de las APIs ● Desafíos y problemas frecuentes a resolver con microservicios. Unidad 6: Interoperabilidad e integración ● Seguridad ● Invocación de servicios privados y públicos ● Invocación sincrónica y asincrónica. ● Protocolos y formatos ⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯ Calle 50 y 120 - C.P. 1900 - La Plata Pág.3 de 7 TEL-FAX: (54) 221-4277270/71 www.info.unlp.edu.ar",
+        "score": 0.43212566
+      },
+      {
+        "documento": "articulo_3.pdf",
+        "seccion_pagina": "p. 4",
+        "texto": "and modifying procedures are part of a single module. They are not shared by many modules as is conventionally done. This notion is perhaps just an elaboration of the assumptions behind the papers of Balzer [9] and Mealy [10]. Design with this in mind is clearly behind the design of BLISS [11]. 2. The sequence of instructions necessary to call a given routine and the routine itself are part of the same module. This rule was not relevant in the Fortran systems used for experimentation but it becomes essential for systems constructed in an assembly language. There are no perfect general calling sequences for real machines and consequently they tend to vary as we continue our search for the ideal sequence. By assigning responsibility for generating the call to the person responsible for the routine we make such improvements easier and also make it more feasible to have several distinct sequences in the same software structure. 3. The formats of control blocks used in queues in operating",
+        "score": 0.42467302
+      }
+    ],
+    "latencias_ms": {
+      "clasificar": 1069,
+      "recuperar": 144
+    },
+    "traza_id": "c51d3f3db1c64d8fb491a1b66d4f261f"
+  },
+  {
+    "pregunta": "hola",
+    "clasificacion": {
+      "tipo": "directo",
+      "confianza": 1.0,
+      "razon": "Regla directa: saludo o agradecimiento.",
+      "origen": "reglas"
+    },
+    "decision": {
+      "accion": "directo",
+      "motivo": "Saludo o pregunta sobre el asistente.",
+      "regla": "R2"
+    },
+    "topologia": null,
+    "fragmentos": [],
+    "latencias_ms": {
+      "clasificar": 0
+    },
+    "traza_id": "8bc732db1f344f048fe46d15344773d6"
+  }
+]

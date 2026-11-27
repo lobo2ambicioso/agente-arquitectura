@@ -52,7 +52,8 @@ class Settings(BaseSettings):
 
     # Few-shot y trazas
     fewshot_bank_dir: Path = Path("app/modules/fewshot/bank")
-    traces_path: Path = Path("traces/trazas.jsonl")
+    # Un fichero JSONL por día: data/traces/AAAA-MM-DD.jsonl
+    traces_dir: Path = Path("data/traces")
 
     # Timeout de las comprobaciones de /health (segundos)
     health_timeout_s: float = 2.0

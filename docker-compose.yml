@@ -16,6 +16,7 @@ services:
       - ./corpus:/app/corpus
       - ./docs:/app/docs:ro   # docs/adr/*.md también se ingieren
       - ./traces:/app/traces
+      - ./data:/app/data   # trazas: data/traces/AAAA-MM-DD.jsonl
     ports:
       - "127.0.0.1:8000:8000"
     restart: unless-stopped
@@ -30,6 +31,7 @@ services:
       - ollama
     volumes:
       - ./traces:/app/traces
+      - ./data:/app/data
     restart: unless-stopped
 
   qdrant:
