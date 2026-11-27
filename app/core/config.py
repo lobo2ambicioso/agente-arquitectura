@@ -38,7 +38,10 @@ class Settings(BaseSettings):
 
     # RAG
     rag_top_k: int = 5
+    chunk_size: int = 1000
+    chunk_overlap: int = 150
     corpus_dir: Path = Path("corpus")
+    adr_dir: Path = Path("docs/adr")
 
     # Few-shot y trazas
     fewshot_bank_dir: Path = Path("app/modules/fewshot/bank")

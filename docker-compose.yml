@@ -14,6 +14,7 @@ services:
       - ollama
     volumes:
       - ./corpus:/app/corpus
+      - ./docs:/app/docs:ro   # docs/adr/*.md también se ingieren
       - ./traces:/app/traces
     ports:
       - "127.0.0.1:8000:8000"
@@ -37,6 +38,8 @@ services:
       - qdrant_data:/qdrant/storage
     expose:
       - "6333"
+    ports:
+      - "127.0.0.1:6333:6333"
     restart: unless-stopped
 
   ollama:

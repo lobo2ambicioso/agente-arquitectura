@@ -4,7 +4,10 @@ Las funciones get_* se usan con Depends() en los routers. build_chat_service() c
 el mismo grafo fuera de FastAPI (lo usa el bot de Telegram, en proceso).
 """
 
+from functools import lru_cache
+
 from fastapi import Depends
+from qdrant_client import QdrantClient
 
 from app.core.config import Settings, get_settings
 from app.modules.agent.classifier import Classifier
@@ -18,9 +21,25 @@ from app.modules.tools.availability import AvailabilityService
 from app.modules.traces.store import TraceStore
 
 
+@lru_cache
+def _qdrant_client(url: str) -> QdrantClient:
+    return QdrantClient(url=url)
+
+
+_embeddings_cache: dict[tuple, EmbeddingsClient] = {}
+
+
+def get_qdrant_client(settings: Settings = Depends(get_settings)) -> QdrantClient:
+    """Cliente Qdrant compartido (uno por QDRANT_URL)."""
+    return _qdrant_client(settings.qdrant_url)
+
+
 def get_embeddings_client(settings: Settings = Depends(get_settings)) -> EmbeddingsClient:
-    """Cliente de embeddings según EMBEDDINGS_PROVIDER."""
-    return create_embeddings_client(settings)
+    """Cliente de embeddings según EMBEDDINGS_PROVIDER (reutilizado mientras no cambie la config)."""
+    clave = (settings.embeddings_provider, settings.ollama_url, settings.embeddings_model, settings.embeddings_dim)
+    if clave not in _embeddings_cache:
+        _embeddings_cache[clave] = create_embeddings_client(settings)
+    return _embeddings_cache[clave]
 
 
 def get_llm_classifier(settings: Settings = Depends(get_settings)) -> LLMClient:
@@ -36,17 +55,19 @@ def get_llm_answer(settings: Settings = Depends(get_settings)) -> LLMClient:
 def get_retriever(
     settings: Settings = Depends(get_settings),
     embeddings: EmbeddingsClient = Depends(get_embeddings_client),
+    qdrant: QdrantClient = Depends(get_qdrant_client),
 ) -> Retriever:
     """Recuperador top-k sobre Qdrant."""
-    return Retriever(settings, embeddings)
+    return Retriever(settings, embeddings, qdrant)
 
 
 def get_ingestor(
     settings: Settings = Depends(get_settings),
     embeddings: EmbeddingsClient = Depends(get_embeddings_client),
+    qdrant: QdrantClient = Depends(get_qdrant_client),
 ) -> Ingestor:
     """Servicio de ingesta del corpus."""
-    return Ingestor(settings, embeddings)
+    return Ingestor(settings, embeddings, qdrant)
 
 
 def get_availability_service() -> AvailabilityService:
@@ -90,7 +111,7 @@ def build_chat_service(settings: Settings | None = None) -> ChatService:
     embeddings = get_embeddings_client(settings)
     return get_chat_service(
         classifier=get_classifier(get_llm_classifier(settings)),
-        retriever=get_retriever(settings, embeddings),
+        retriever=get_retriever(settings, embeddings, get_qdrant_client(settings)),
         availability=get_availability_service(),
         selector=get_fewshot_selector(settings, embeddings),
         llm=get_llm_answer(settings),
