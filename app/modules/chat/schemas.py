@@ -2,8 +2,10 @@
 
 from pydantic import BaseModel, Field
 
-from app.modules.agent.decision import Accion
-from app.modules.rag.schemas import Fragmento
+from app.modules.agent.schemas import Accion
+from app.modules.llm.schemas import Fuente
+
+FUENTE_HERRAMIENTA = Fuente(documento="Herramienta de disponibilidad", seccion_pagina="cálculo")
 
 
 class ChatRequest(BaseModel):
@@ -17,6 +19,6 @@ class ChatResponse(BaseModel):
     """Respuesta del agente."""
 
     respuesta: str
-    fuentes: list[Fragmento] = Field(default_factory=list)
+    fuentes: list[Fuente] = Field(default_factory=list)
     accion: Accion
     traza_id: str

@@ -8,7 +8,7 @@ from fastapi.testclient import TestClient
 
 from app.core.deps import get_classifier, get_extractor, get_llm_classifier, get_retriever, get_trace_store
 from app.main import app
-from app.modules.agent.classifier import Classifier, clasificar_por_reglas
+from app.modules.agent.classifier import SYSTEM_PROMPT_CLASIFICADOR, Classifier, clasificar_por_reglas
 from app.modules.agent.extractor import TopologyExtractor
 from app.modules.agent.schemas import Clasificacion, Decision, TipoPregunta
 from app.modules.llm.client import LLMClient, LLMError
@@ -113,6 +113,29 @@ def test_llm_json_invalido_reintenta_con_el_error() -> None:
     assert "JSON válido" in reintento[2]["content"]
 
 
+def test_llm_solo_elige_entre_conceptual_patron_tradeoff() -> None:
+    assert '"tipo": "<conceptual|patron|tradeoff>"' in SYSTEM_PROMPT_CLASIFICADOR
+    assert "directo" not in SYSTEM_PROMPT_CLASIFICADOR and "calculo" not in SYSTEM_PROMPT_CLASIFICADOR
+
+
+def test_llm_que_devuelve_directo_reintenta() -> None:
+    """Caso real: gpt-4o-mini clasificó 'receta del gazpacho' como directo con confianza 0.0."""
+    llm = GuionLLM(
+        '{"tipo": "directo", "confianza": 0.0, "razon": "No trata de arquitectura."}',
+        '{"tipo": "conceptual", "confianza": 0.1, "razon": "Fuera de tema."}',
+    )
+    c = Classifier(llm).clasificar("¿Cuál es la receta del gazpacho?")
+    assert (c.tipo, c.confianza, c.origen) == (TipoPregunta.CONCEPTUAL, 0.1, "llm")
+    assert "conceptual, patron o tradeoff" in llm.llamadas[1]["mensajes"][-1]["content"]
+
+
+@pytest.mark.parametrize("tipo", ["directo", "calculo"])
+def test_llm_insiste_en_tipo_de_reglas_cae_en_fallback(tipo: str) -> None:
+    salida = f'{{"tipo": "{tipo}", "confianza": 0.9, "razon": "r"}}'
+    c = Classifier(GuionLLM(salida, salida)).clasificar("¿algo?")
+    assert (c.tipo, c.confianza, c.origen) == (TipoPregunta.CONCEPTUAL, 0.3, "reglas")
+
+
 @pytest.mark.parametrize(
     "malas",
     [
@@ -174,6 +197,14 @@ def test_extractor_disponibilidad_como_porcentaje_reintenta() -> None:
     llm = GuionLLM(json.dumps(malo), "{no json")
     assert TopologyExtractor(llm).extraer_topologia("x") is None
     assert "(0, 1]" in llm.llamadas[1]["mensajes"][-1]["content"]
+
+
+def test_extractor_falta_informacion_devuelve_none_sin_reintentar() -> None:
+    """Caso real: '3 nodos al 99%' no dice si van en serie o en paralelo; antes el LLM suponía paralelo."""
+    llm = GuionLLM('{"falta": "No se indica si los 3 nodos están en serie o en paralelo."}')
+    assert TopologyExtractor(llm).extraer_topologia("¿Qué disponibilidad tiene un sistema de 3 nodos al 99%?") is None
+    assert len(llm.llamadas) == 1
+    assert '{"falta":' in llm.llamadas[0]["system"]
 
 
 def test_extractor_falla_dos_veces_devuelve_none() -> None:

@@ -75,6 +75,11 @@ def clasificar_por_reglas(texto: str) -> Clasificacion | None:
 
 # ---------------------------------------------------------------- LLM
 
+# El LLM solo elige entre estos 3. CALCULO y DIRECTO los deciden únicamente las reglas de arriba:
+# así R1/R2 son siempre deterministas, y lo dudoso (fuera de tema, incompleto) cae en R3 por baja confianza
+# en vez de colarse como "directo".
+TIPOS_LLM = (TipoPregunta.CONCEPTUAL, TipoPregunta.PATRON, TipoPregunta.TRADEOFF)
+
 SYSTEM_PROMPT_CLASIFICADOR = """Clasificas preguntas sobre arquitectura de software en UNO de estos tipos:
 
 - conceptual: definiciones o teoría de un concepto.
@@ -83,15 +88,11 @@ SYSTEM_PROMPT_CLASIFICADOR = """Clasificas preguntas sobre arquitectura de softw
   Ejemplos: "¿Cuándo usar CQRS?", "¿Para qué sirve el patrón Circuit Breaker?"
 - tradeoff: comparar dos o más opciones, o atributos de calidad entre sí, para un contexto.
   Ejemplos: "Monolito vs microservicios para un equipo de 3", "¿Priorizo consistencia o disponibilidad en un carrito de compra?"
-- calculo: pide calcular disponibilidad, nueves, downtime o MTBF/MTTR de un sistema con datos numéricos.
-  Ejemplos: "Dos réplicas de 99.9% en paralelo, ¿qué disponibilidad dan?", "MTBF 1000 h y MTTR 2 h, ¿disponibilidad?"
-- directo: saludos, agradecimientos o preguntas sobre el propio asistente.
-  Ejemplos: "Hola", "¿Qué puedes hacer?"
 
 Responde SOLO con un objeto JSON, sin texto alrededor ni bloques de código:
-{"tipo": "<conceptual|patron|tradeoff|calculo|directo>", "confianza": <número 0-1>, "razon": "<por qué es ese tipo, una frase en español; no respondas la pregunta>"}
+{"tipo": "<conceptual|patron|tradeoff>", "confianza": <número 0-1>, "razon": "<por qué es ese tipo, una frase en español; no respondas la pregunta>"}
 
-"confianza" mide lo seguro que estás. Usa menos de 0.5 si la pregunta es ambigua, está incompleta o no trata de arquitectura de software."""
+"confianza" mide lo seguro que estás. Si la pregunta es ambigua, está incompleta, depende de un contexto que no tienes o no trata de arquitectura de software, elige igualmente el tipo más cercano y usa una confianza menor que 0.5."""
 
 # Si el LLM falla dos veces: CONCEPTUAL con confianza 0.3 -> la decisión (R3) pedirá reformular.
 CONFIANZA_FALLBACK = 0.3
@@ -101,6 +102,13 @@ class _SalidaLLM(BaseModel):
     tipo: TipoPregunta
     confianza: float = Field(..., ge=0.0, le=1.0)
     razon: str = Field(..., min_length=1)
+
+    @field_validator("tipo")
+    @classmethod
+    def _solo_tipos_llm(cls, v: TipoPregunta) -> TipoPregunta:
+        if v not in TIPOS_LLM:
+            raise ValueError(f"tipo debe ser conceptual, patron o tradeoff (recibido '{v.value}')")
+        return v
 
     @field_validator("tipo", mode="before")
     @classmethod

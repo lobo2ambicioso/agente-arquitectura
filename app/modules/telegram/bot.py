@@ -14,8 +14,9 @@ def build_application(token: str, chat_service: ChatService) -> Application:
 
     application.add_handler(CommandHandler("start", handlers.start))
     application.add_handler(CommandHandler("help", handlers.help_command))
+    application.add_handler(CommandHandler("reset", handlers.reset))
     application.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, handlers.texto))
-    # TODO: application.add_error_handler(handlers.error_handler) cuando esté implementado
+    application.add_error_handler(handlers.error_handler)
     return application
 
 

@@ -12,6 +12,7 @@ from qdrant_client import QdrantClient
 from app.core.config import Settings, get_settings
 from app.modules.agent.classifier import Classifier
 from app.modules.agent.extractor import TopologyExtractor
+from app.modules.chat.memory import MemoriaChat
 from app.modules.chat.service import ChatService
 from app.modules.embeddings.client import EmbeddingsClient, create_embeddings_client
 from app.modules.fewshot.selector import FewShotSelector
@@ -120,27 +121,43 @@ def get_trace_store(settings: Settings = Depends(get_settings)) -> TraceStore:
     return TraceStore(settings.traces_dir)
 
 
+@lru_cache
+def get_memoria() -> MemoriaChat:
+    """Memoria corta compartida por todas las peticiones del proceso (últimas 3 interacciones por chat)."""
+    return MemoriaChat(por_chat=3)
+
+
 def get_chat_service(
+    settings: Settings = Depends(get_settings),
     classifier: Classifier = Depends(get_classifier),
     retriever: Retriever = Depends(get_retriever),
+    extractor: TopologyExtractor = Depends(get_extractor),
     availability: AvailabilityService = Depends(get_availability_service),
-    selector: FewShotSelector = Depends(get_fewshot_selector),
+    answer: AnswerService = Depends(get_answer_service),
     llm: LLMClient = Depends(get_llm_answer),
     traces: TraceStore = Depends(get_trace_store),
+    memoria: MemoriaChat = Depends(get_memoria),
 ) -> ChatService:
     """Orquestador del chat con todas sus dependencias."""
-    return ChatService(classifier, retriever, availability, selector, llm, traces)
+    return ChatService(
+        classifier, retriever, extractor, availability, answer, llm, traces, memoria, settings.rag_min_score
+    )
 
 
 def build_chat_service(settings: Settings | None = None) -> ChatService:
     """Compone ChatService sin FastAPI (para el bot de Telegram)."""
     settings = settings or get_settings()
     embeddings = get_embeddings_client(settings)
+    llm_classifier = get_llm_classifier(settings)
+    llm_answer = get_llm_answer(settings)
     return get_chat_service(
-        classifier=get_classifier(get_llm_classifier(settings)),
+        settings=settings,
+        classifier=get_classifier(llm_classifier),
         retriever=get_retriever(settings, embeddings, get_qdrant_client(settings)),
+        extractor=get_extractor(llm_classifier),
         availability=get_availability_service(),
-        selector=get_fewshot_selector(settings, embeddings),
-        llm=get_llm_answer(settings),
+        answer=get_answer_service(llm_answer),
+        llm=llm_answer,
         traces=get_trace_store(settings),
+        memoria=get_memoria(),
     )

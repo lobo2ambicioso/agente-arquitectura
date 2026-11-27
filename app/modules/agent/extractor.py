@@ -27,7 +27,9 @@ Reglas:
 - Los porcentajes se escriben como fracción: 99.9% -> 0.999, 99.95% -> 0.9995.
 - "N servidores en paralelo" son N componentes distintos dentro de un nodo paralelo (web1, web2, ...).
 - MTBF y MTTR en horas (convierte días o minutos).
-- Usa solo los datos de la pregunta; no inventes componentes ni valores.
+- Usa solo los datos de la pregunta; no inventes componentes, valores ni cómo se conectan.
+- "Réplicas", "redundancia", "failover" o "basta con que funcione uno" implican paralelo; "detrás de", "depende de" o "y además" implican serie.
+- Si falta un dato imprescindible (la disponibilidad de algún componente, o cómo se conectan cuando hay varios y la pregunta no lo dice), NO lo supongas: responde {"falta": "<qué dato falta, en una frase>"}.
 - Responde SOLO con el JSON, sin texto alrededor ni bloques de código.
 
 Ejemplo 1
@@ -57,7 +59,12 @@ class TopologyExtractor:
         for intento in range(1, self.MAX_INTENTOS + 1):
             salida = self._llm.generar(SYSTEM_PROMPT_EXTRACTOR, mensajes, temperatura=0.0, max_tokens=800)
             try:
-                return AvailabilityRequest.model_validate(extraer_json(salida))
+                datos = extraer_json(salida)
+                if isinstance(datos, dict) and "falta" in datos:
+                    # El LLM reconoce que falta información: reintentar solo le empujaría a inventarla.
+                    logger.info("Extractor: falta información -> %s", datos["falta"])
+                    return None
+                return AvailabilityRequest.model_validate(datos)
             except (ValueError, ValidationError) as exc:
                 logger.warning("Extractor: topología inválida (intento %d): %r -> %s", intento, salida[:300], exc)
                 mensajes = [
