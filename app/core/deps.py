@@ -15,6 +15,7 @@ from app.modules.chat.service import ChatService
 from app.modules.embeddings.client import EmbeddingsClient, create_embeddings_client
 from app.modules.fewshot.selector import FewShotSelector
 from app.modules.llm.client import LLMClient, create_llm_client
+from app.modules.llm.service import AnswerService
 from app.modules.rag.ingest import Ingestor
 from app.modules.rag.retriever import Retriever
 from app.modules.tools.availability import AvailabilityService
@@ -27,6 +28,21 @@ def _qdrant_client(url: str) -> QdrantClient:
 
 
 _embeddings_cache: dict[tuple, EmbeddingsClient] = {}
+_llm_cache: dict[tuple, LLMClient] = {}
+
+
+def _llm_client(settings: Settings, model: str) -> LLMClient:
+    """Reutiliza el cliente (y su pool HTTP) mientras no cambie la configuración."""
+    clave = (
+        settings.llm_provider,
+        model,
+        settings.ollama_url,
+        settings.openrouter_base_url,
+        settings.openrouter_api_key.get_secret_value() if settings.openrouter_api_key else "",
+    )
+    if clave not in _llm_cache:
+        _llm_cache[clave] = create_llm_client(settings, model)
+    return _llm_cache[clave]
 
 
 def get_qdrant_client(settings: Settings = Depends(get_settings)) -> QdrantClient:
@@ -44,12 +60,17 @@ def get_embeddings_client(settings: Settings = Depends(get_settings)) -> Embeddi
 
 def get_llm_classifier(settings: Settings = Depends(get_settings)) -> LLMClient:
     """Cliente LLM con LLM_MODEL_CLASSIFIER."""
-    return create_llm_client(settings, settings.llm_model_classifier)
+    return _llm_client(settings, settings.llm_model_classifier)
 
 
 def get_llm_answer(settings: Settings = Depends(get_settings)) -> LLMClient:
     """Cliente LLM con LLM_MODEL_ANSWER."""
-    return create_llm_client(settings, settings.llm_model_answer)
+    return _llm_client(settings, settings.llm_model_answer)
+
+
+def get_answer_service(llm: LLMClient = Depends(get_llm_answer)) -> AnswerService:
+    """Respuestas con contexto RAG usando LLM_MODEL_ANSWER."""
+    return AnswerService(llm)
 
 
 def get_retriever(

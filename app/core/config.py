@@ -4,7 +4,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
-from pydantic import SecretStr
+from pydantic import SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -54,6 +54,28 @@ class Settings(BaseSettings):
 
     # Timeout de las comprobaciones de /health (segundos)
     health_timeout_s: float = 2.0
+
+    @model_validator(mode="after")
+    def _validar_llm(self) -> "Settings":
+        """Falla al arrancar si falta configuración del LLM, indicando qué variables."""
+        faltan = [
+            var
+            for var, valor in (
+                ("LLM_MODEL_CLASSIFIER", self.llm_model_classifier),
+                ("LLM_MODEL_ANSWER", self.llm_model_answer),
+            )
+            if not valor.strip()
+        ]
+        if self.llm_provider == "openrouter" and (
+            self.openrouter_api_key is None or not self.openrouter_api_key.get_secret_value().strip()
+        ):
+            faltan.append("OPENROUTER_API_KEY")
+        if faltan:
+            raise ValueError(
+                f"Configuración incompleta para LLM_PROVIDER={self.llm_provider}: "
+                f"define {', '.join(faltan)} en .env."
+            )
+        return self
 
 
 @lru_cache

@@ -55,7 +55,7 @@ services:
       retries: 20
     restart: unless-stopped
 
-  # Ejecución única: descarga bge-m3 y, si están definidos en .env, los modelos LLM.
+  # Ejecución única: descarga bge-m3 y, solo si LLM_PROVIDER=ollama, los modelos LLM de .env.
   ollama-init:
     image: ollama/ollama:latest
     <<: *app-env
@@ -67,7 +67,11 @@ services:
       - |
         set -e
         ollama pull bge-m3
-        for m in $${LLM_MODEL_CLASSIFIER:-} $${LLM_MODEL_ANSWER:-}; do ollama pull "$$m"; done
+        if [ "$${LLM_PROVIDER:-ollama}" = "ollama" ]; then
+          for m in $${LLM_MODEL_CLASSIFIER:-} $${LLM_MODEL_ANSWER:-}; do ollama pull "$$m"; done
+        else
+          echo "LLM_PROVIDER=$${LLM_PROVIDER}: no se descargan modelos LLM en Ollama"
+        fi
     depends_on:
       ollama:
         condition: service_healthy

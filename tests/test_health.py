@@ -15,6 +15,7 @@ def test_health_sin_servicios() -> None:
     assert body["status"] == "ok"
     assert isinstance(body["qdrant"], bool)
     assert isinstance(body["ollama"], bool)
+    assert isinstance(body["llm"], bool)
 
 
 def test_health_con_servicios(monkeypatch: pytest.MonkeyPatch) -> None:

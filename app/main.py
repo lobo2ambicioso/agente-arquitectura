@@ -5,6 +5,7 @@ from fastapi import Depends, FastAPI
 from app.core.config import Settings, get_settings
 from app.core.health import check_services
 from app.modules.chat.router import router as chat_router
+from app.modules.llm.router import router as llm_router
 from app.modules.rag.router import router as rag_router
 from app.modules.tools.router import router as tools_router
 
@@ -22,11 +23,12 @@ def create_app() -> FastAPI:
 
     app.include_router(chat_router)
     app.include_router(rag_router)
+    app.include_router(llm_router)
     app.include_router(tools_router)
 
     @app.get("/health", tags=["health"])
     async def health(settings: Settings = Depends(get_settings)) -> dict[str, str | bool]:
-        """Comprobación de vida del servicio y de sus dependencias (Qdrant, Ollama)."""
+        """Comprobación de vida del servicio y de sus dependencias (Qdrant, Ollama, LLM)."""
         return {"status": "ok", **(await check_services(settings))}
 
     return app
