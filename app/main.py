@@ -1,0 +1,34 @@
+"""Punto de entrada de la API del agente de Arquitectura de Software."""
+
+from fastapi import FastAPI
+
+from app.core.config import get_settings
+from app.modules.chat.router import router as chat_router
+from app.modules.rag.router import router as rag_router
+from app.modules.tools.router import router as tools_router
+
+
+def create_app() -> FastAPI:
+    """Crea la aplicación FastAPI y registra los routers de cada módulo."""
+    settings = get_settings()
+    app = FastAPI(
+        title=settings.app_name,
+        version="0.1.0",
+        description="Agente de IA de Arquitectura de Software (RAG + cálculo + decisión + few-shot).",
+    )
+
+    # TODO: configurar logging JSON con app.core.logging.setup_logging(settings.log_level)
+
+    app.include_router(chat_router)
+    app.include_router(rag_router)
+    app.include_router(tools_router)
+
+    @app.get("/health", tags=["health"])
+    def health() -> dict[str, str]:
+        """Comprobación de vida del servicio."""
+        return {"status": "ok"}
+
+    return app
+
+
+app = create_app()

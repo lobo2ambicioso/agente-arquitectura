@@ -1,0 +1,19 @@
+# Entorno y secretos
+.env
+.venv/
+venv/
+
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+*.egg-info/
+
+# Datos generados
+traces/*.jsonl
+corpus/*.pdf
+
+# Editor / SO
+.vscode/
+.idea/
+.DS_Store

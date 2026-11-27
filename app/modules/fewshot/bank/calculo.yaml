@@ -1,0 +1,8 @@
+# Banco few-shot: tipo "calculo".
+# Los ejemplos de este banco NO deben coincidir con las preguntas de eval/preguntas.json.
+tipo: calculo
+ejemplos:
+  - id: calculo-001
+    pregunta: ""
+    contexto: ""
+    respuesta_esperada: ""

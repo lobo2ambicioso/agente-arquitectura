@@ -1,0 +1,72 @@
+# Fija versiones concretas de las imágenes antes de desplegar en producción.
+services:
+  agente:
+    build: .
+    env_file: .env
+    depends_on:
+      - qdrant
+    volumes:
+      - ./corpus:/app/corpus
+      - ./traces:/app/traces
+      - hf_cache:/root/.cache/huggingface
+    expose:
+      - "8000"
+    ports:
+      - "127.0.0.1:8000:8000"
+    restart: unless-stopped
+
+  qdrant:
+    image: qdrant/qdrant:latest
+    volumes:
+      - qdrant_data:/qdrant/storage
+    expose:
+      - "6333"
+    restart: unless-stopped
+
+  n8n:
+    image: n8nio/n8n:latest
+    environment:
+      - N8N_HOST=${N8N_HOST}
+      - N8N_PROTOCOL=https
+      - N8N_PORT=5678
+      - WEBHOOK_URL=https://${DOMAIN}/
+      - GENERIC_TIMEZONE=Europe/Madrid
+    volumes:
+      - n8n_data:/home/node/.n8n
+    expose:
+      - "5678"
+    depends_on:
+      - agente
+    restart: unless-stopped
+
+  caddy:
+    image: caddy:2
+    environment:
+      - DOMAIN=${DOMAIN}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - n8n
+    restart: unless-stopped
+
+  # Ruta 1: modelo local con Ollama (descomenta y usa LLM_PROVIDER=ollama)
+  # ollama:
+  #   image: ollama/ollama:latest
+  #   volumes:
+  #     - ollama_data:/root/.ollama
+  #   expose:
+  #     - "11434"
+  #   restart: unless-stopped
+
+volumes:
+  qdrant_data:
+  n8n_data:
+  caddy_data:
+  caddy_config:
+  hf_cache:
+  # ollama_data:

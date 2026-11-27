@@ -1,0 +1,8 @@
+# Banco few-shot: tipo "tradeoff".
+# Los ejemplos de este banco NO deben coincidir con las preguntas de eval/preguntas.json.
+tipo: tradeoff
+ejemplos:
+  - id: tradeoff-001
+    pregunta: ""
+    contexto: ""
+    respuesta_esperada: ""

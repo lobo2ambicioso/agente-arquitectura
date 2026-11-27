@@ -1,0 +1,5 @@
+# HTTPS automático (Let's Encrypt) para n8n. DOMAIN se define en .env.
+{$DOMAIN} {
+	encode gzip
+	reverse_proxy n8n:5678
+}

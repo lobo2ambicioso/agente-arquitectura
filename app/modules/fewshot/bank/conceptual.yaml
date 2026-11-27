@@ -1,0 +1,8 @@
+# Banco few-shot: tipo "conceptual".
+# Los ejemplos de este banco NO deben coincidir con las preguntas de eval/preguntas.json.
+tipo: conceptual
+ejemplos:
+  - id: conceptual-001
+    pregunta: ""
+    contexto: ""
+    respuesta_esperada: ""
