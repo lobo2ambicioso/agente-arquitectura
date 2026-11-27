@@ -1,18 +1,34 @@
 # Fija versiones concretas de las imágenes antes de desplegar en producción.
+x-app-env: &app-env
+  env_file:
+    - path: .env
+      required: false
+
 services:
   agente:
     build: .
-    env_file: .env
+    image: agente-arquitectura:latest
+    <<: *app-env
     depends_on:
       - qdrant
+      - ollama
     volumes:
       - ./corpus:/app/corpus
       - ./traces:/app/traces
-      - hf_cache:/root/.cache/huggingface
-    expose:
-      - "8000"
     ports:
       - "127.0.0.1:8000:8000"
+    restart: unless-stopped
+
+  bot:
+    image: agente-arquitectura:latest
+    <<: *app-env
+    command: ["python", "-m", "app.bot_main"]
+    depends_on:
+      - agente   # garantiza que la imagen se construye antes
+      - qdrant
+      - ollama
+    volumes:
+      - ./traces:/app/traces
     restart: unless-stopped
 
   qdrant:
@@ -23,50 +39,30 @@ services:
       - "6333"
     restart: unless-stopped
 
-  n8n:
-    image: n8nio/n8n:latest
-    environment:
-      - N8N_HOST=${N8N_HOST}
-      - N8N_PROTOCOL=https
-      - N8N_PORT=5678
-      - WEBHOOK_URL=https://${DOMAIN}/
-      - GENERIC_TIMEZONE=Europe/Madrid
+  ollama:
+    image: ollama/ollama:latest
     volumes:
-      - n8n_data:/home/node/.n8n
+      - ollama_data:/root/.ollama
     expose:
-      - "5678"
-    depends_on:
-      - agente
+      - "11434"
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
     restart: unless-stopped
 
-  caddy:
-    image: caddy:2
+  # Ejecución única: descarga el modelo de embeddings en el volumen de ollama.
+  ollama-init:
+    image: ollama/ollama:latest
     environment:
-      - DOMAIN=${DOMAIN}
-    ports:
-      - "80:80"
-      - "443:443"
-    volumes:
-      - ./Caddyfile:/etc/caddy/Caddyfile:ro
-      - caddy_data:/data
-      - caddy_config:/config
+      - OLLAMA_HOST=http://ollama:11434
+    entrypoint: ["ollama", "pull", "bge-m3"]
     depends_on:
-      - n8n
-    restart: unless-stopped
-
-  # Ruta 1: modelo local con Ollama (descomenta y usa LLM_PROVIDER=ollama)
-  # ollama:
-  #   image: ollama/ollama:latest
-  #   volumes:
-  #     - ollama_data:/root/.ollama
-  #   expose:
-  #     - "11434"
-  #   restart: unless-stopped
+      ollama:
+        condition: service_healthy
+    restart: "no"
 
 volumes:
   qdrant_data:
-  n8n_data:
-  caddy_data:
-  caddy_config:
-  hf_cache:
-  # ollama_data:
+  ollama_data:

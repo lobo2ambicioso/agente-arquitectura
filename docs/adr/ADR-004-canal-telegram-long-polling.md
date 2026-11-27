@@ -1,4 +1,4 @@
-# ADR-004: n8n como adaptador de canal
+# ADR-004: Canal Telegram con long polling
 
 - Estado: Propuesto
 - Fecha:

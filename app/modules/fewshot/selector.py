@@ -5,6 +5,7 @@ from pathlib import Path
 from pydantic import BaseModel
 
 from app.modules.agent.classifier import TipoPregunta
+from app.modules.embeddings.client import EmbeddingsClient
 
 
 class EjemploFewShot(BaseModel):
@@ -20,8 +21,8 @@ class EjemploFewShot(BaseModel):
 class FewShotSelector:
     """Carga el banco y elige los ejemplos más relevantes para una pregunta."""
 
-    def __init__(self, bank_dir: Path) -> None:
-        """Guardará la ruta del banco; la carga será perezosa."""
+    def __init__(self, bank_dir: Path, embeddings: EmbeddingsClient) -> None:
+        """Guardará la ruta del banco y el cliente de embeddings; la carga será perezosa."""
         pass
 
     def cargar_banco(self) -> dict[TipoPregunta, list[EjemploFewShot]]:

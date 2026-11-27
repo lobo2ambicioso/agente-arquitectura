@@ -6,7 +6,7 @@ from app.core.config import Settings
 
 
 class LLMClient(ABC):
-    """Interfaz común para cualquier proveedor de LLM."""
+    """Interfaz común para cualquier proveedor de LLM. Cada instancia usa un único modelo."""
 
     @abstractmethod
     def generar(
@@ -20,11 +20,13 @@ class LLMClient(ABC):
         raise NotImplementedError
 
 
-class ApiLLMClient(LLMClient):
-    """Cliente para un proveedor vía API compatible con OpenAI (Ruta 2)."""
+class OpenRouterLLMClient(LLMClient):
+    """Cliente OpenRouter usando el SDK `openai` (API compatible con OpenAI)."""
 
-    def __init__(self, settings: Settings) -> None:
-        """Inicializará el SDK con LLM_API_KEY y LLM_MODEL."""
+    BASE_URL = "https://openrouter.ai/api/v1"
+
+    def __init__(self, api_key: str, model: str, base_url: str = BASE_URL) -> None:
+        """Creará openai.OpenAI(api_key=..., base_url=...) y guardará el modelo."""
         pass
 
     def generar(
@@ -34,15 +36,15 @@ class ApiLLMClient(LLMClient):
         temperatura: float = 0.2,
         max_tokens: int = 1024,
     ) -> str:
-        """Llamará a la API de chat completions y devolverá el texto."""
+        """Llamará a chat.completions.create y devolverá el contenido del primer choice."""
         raise NotImplementedError
 
 
 class OllamaLLMClient(LLMClient):
     """Cliente para un modelo local servido por Ollama (Ruta 1)."""
 
-    def __init__(self, settings: Settings) -> None:
-        """Guardará OLLAMA_URL y LLM_MODEL y preparará un cliente httpx."""
+    def __init__(self, base_url: str, model: str) -> None:
+        """Guardará OLLAMA_URL y el modelo y preparará un cliente httpx."""
         pass
 
     def generar(
@@ -52,10 +54,18 @@ class OllamaLLMClient(LLMClient):
         temperatura: float = 0.2,
         max_tokens: int = 1024,
     ) -> str:
-        """Llamará a /api/chat de Ollama y devolverá el texto."""
+        """Llamará a POST {OLLAMA_URL}/api/chat y devolverá el texto."""
         raise NotImplementedError
 
 
-def create_llm_client(settings: Settings) -> LLMClient:
-    """Devolverá ApiLLMClient u OllamaLLMClient según settings.llm_provider."""
-    raise NotImplementedError
+def create_llm_client(settings: Settings, model: str) -> LLMClient:
+    """Instancia el cliente según LLM_PROVIDER para el modelo indicado.
+
+    Se usa dos veces: con LLM_MODEL_CLASSIFIER y con LLM_MODEL_ANSWER.
+    """
+    if settings.llm_provider == "openrouter":
+        api_key = settings.openrouter_api_key.get_secret_value() if settings.openrouter_api_key else ""
+        return OpenRouterLLMClient(api_key=api_key, model=model, base_url=settings.openrouter_base_url)
+    if settings.llm_provider == "ollama":
+        return OllamaLLMClient(base_url=settings.ollama_url, model=model)
+    raise ValueError(f"LLM_PROVIDER no soportado: {settings.llm_provider}")

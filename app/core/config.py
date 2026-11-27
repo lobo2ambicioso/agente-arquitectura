@@ -16,16 +16,27 @@ class Settings(BaseSettings):
     app_name: str = "agente-arquitectura"
     log_level: str = "INFO"
 
+    # Telegram (long polling)
+    telegram_bot_token: SecretStr | None = None
+
     # LLM
-    llm_provider: Literal["api", "ollama"] = "api"
-    llm_api_key: SecretStr | None = None
-    llm_model: str = ""
+    llm_provider: Literal["openrouter", "ollama"] = "openrouter"
+    openrouter_api_key: SecretStr | None = None
+    openrouter_base_url: str = "https://openrouter.ai/api/v1"
+    llm_model_classifier: str = ""
+    llm_model_answer: str = ""
+
+    # Embeddings
+    embeddings_provider: Literal["ollama"] = "ollama"
+    embeddings_model: str = "bge-m3"
+    embeddings_dim: int = 1024
+
+    # Servicios
     ollama_url: str = "http://ollama:11434"
+    qdrant_url: str = "http://qdrant:6333"
+    qdrant_collection: str = "corpus"
 
     # RAG
-    embeddings_model: str = ""
-    qdrant_url: str = "http://qdrant:6333"
-    qdrant_collection: str = "arquitectura"
     rag_top_k: int = 5
     corpus_dir: Path = Path("corpus")
 
@@ -33,10 +44,8 @@ class Settings(BaseSettings):
     fewshot_bank_dir: Path = Path("app/modules/fewshot/bank")
     traces_path: Path = Path("traces/trazas.jsonl")
 
-    # Canal (usados por n8n / Caddy, no por la API directamente)
-    n8n_host: str = ""
-    telegram_bot_token: SecretStr | None = None
-    domain: str = ""
+    # Timeout de las comprobaciones de /health (segundos)
+    health_timeout_s: float = 2.0
 
 
 @lru_cache

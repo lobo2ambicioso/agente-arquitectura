@@ -3,14 +3,15 @@
 from pathlib import Path
 
 from app.core.config import Settings
+from app.modules.embeddings.client import EmbeddingsClient
 from app.modules.rag.schemas import IngestResponse
 
 
 class Ingestor:
     """Carga documentos, los fragmenta y los indexa en Qdrant."""
 
-    def __init__(self, settings: Settings) -> None:
-        """Preparará cliente Qdrant, modelo de embeddings y text splitter."""
+    def __init__(self, settings: Settings, embeddings: EmbeddingsClient) -> None:
+        """Guardará settings y el cliente de embeddings; preparará QdrantClient y text splitter."""
         pass
 
     def ingestar(self, ruta: Path | None = None, recrear_coleccion: bool = False) -> IngestResponse:
@@ -26,9 +27,12 @@ class Ingestor:
         raise NotImplementedError
 
     def indexar(self, fragmentos: list[dict]) -> int:
-        """Calculará embeddings, hará upsert en Qdrant y devolverá cuántos se indexaron."""
+        """Calculará embeddings por lotes con EmbeddingsClient, hará upsert en Qdrant y devolverá el total."""
         raise NotImplementedError
 
     def asegurar_coleccion(self, recrear: bool = False) -> None:
-        """Creará (o recreará) la colección de Qdrant con la dimensión del modelo de embeddings."""
+        """Creará (o recreará) QDRANT_COLLECTION con size=EMBEDDINGS_DIM y Distance.COSINE.
+
+        Verificará que embeddings.dimension coincide con EMBEDDINGS_DIM antes de crearla.
+        """
         raise NotImplementedError

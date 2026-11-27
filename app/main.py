@@ -1,8 +1,9 @@
 """Punto de entrada de la API del agente de Arquitectura de Software."""
 
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI
 
-from app.core.config import get_settings
+from app.core.config import Settings, get_settings
+from app.core.health import check_services
 from app.modules.chat.router import router as chat_router
 from app.modules.rag.router import router as rag_router
 from app.modules.tools.router import router as tools_router
@@ -24,9 +25,9 @@ def create_app() -> FastAPI:
     app.include_router(tools_router)
 
     @app.get("/health", tags=["health"])
-    def health() -> dict[str, str]:
-        """Comprobación de vida del servicio."""
-        return {"status": "ok"}
+    async def health(settings: Settings = Depends(get_settings)) -> dict[str, str | bool]:
+        """Comprobación de vida del servicio y de sus dependencias (Qdrant, Ollama)."""
+        return {"status": "ok", **(await check_services(settings))}
 
     return app
 

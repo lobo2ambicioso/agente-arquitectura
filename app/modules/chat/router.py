@@ -1,4 +1,4 @@
-"""Controller del chat (entrada desde n8n)."""
+"""Controller del chat (entrada HTTP)."""
 
 from fastapi import APIRouter, Depends
 
@@ -11,5 +11,5 @@ router = APIRouter(tags=["chat"])
 
 @router.post("/chat", response_model=ChatResponse)
 def chat(req: ChatRequest, service: ChatService = Depends(get_chat_service)) -> ChatResponse:
-    """Procesa un mensaje de Telegram reenviado por n8n."""
+    """Procesa un mensaje y devuelve la respuesta del agente."""
     return service.responder(req)

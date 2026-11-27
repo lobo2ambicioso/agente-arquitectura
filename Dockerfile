@@ -7,9 +7,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 WORKDIR /app
 
 COPY requirements.txt .
-# torch solo CPU para evitar descargar las ruedas CUDA (sentence-transformers lo necesita)
-RUN pip install --index-url https://download.pytorch.org/whl/cpu torch \
- && pip install -r requirements.txt
+RUN pip install -r requirements.txt
 
 COPY app ./app
 COPY eval ./eval

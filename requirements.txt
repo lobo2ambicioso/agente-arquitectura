@@ -7,6 +7,6 @@ qdrant-client>=1.12
 pypdf>=4.0
 langchain-text-splitters>=0.3
 openai>=1.40
-sentence-transformers>=3.0
+python-telegram-bot>=21
 pyyaml>=6.0
 pytest>=8.0
