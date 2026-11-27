@@ -22,8 +22,8 @@ from app.modules.chat.prompts import (
 from app.modules.chat.schemas import FUENTE_HERRAMIENTA, ChatRequest
 from app.modules.chat.service import ChatService
 from app.modules.embeddings.client import EmbeddingsError
-from app.modules.llm.client import LLMClient, LLMError
 from app.modules.fewshot.schemas import EjemploFewShot, SeleccionFewShot
+from app.modules.llm.client import LLMClient, LLMError
 from app.modules.llm.prompts import NO_ENCONTRADO, PREFIJO_EJEMPLO, SYSTEM_PROMPT_RAG
 from app.modules.rag.schemas import Fragmento
 from app.modules.tools.availability import AvailabilityService

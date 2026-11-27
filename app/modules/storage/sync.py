@@ -78,8 +78,8 @@ class SyncService:
         """Las últimas `limite` sincronizaciones, de la más reciente a la más antigua."""
         if not self._historial_path.is_file():
             return []
-        lineas = [l for l in self._historial_path.read_text(encoding="utf-8").splitlines() if l.strip()]
-        return [ResumenSync.model_validate_json(l) for l in reversed(lineas[-limite:])]
+        lineas = [linea for linea in self._historial_path.read_text(encoding="utf-8").splitlines() if linea.strip()]
+        return [ResumenSync.model_validate_json(linea) for linea in reversed(lineas[-limite:])]
 
     def ultima(self) -> ResumenSync | None:
         historial = self.historial(1)

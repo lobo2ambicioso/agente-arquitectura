@@ -306,7 +306,7 @@ class Ingestor:
             vectores = self._embeddings.embed([c.texto for c in lote])
             self._qdrant.upsert(
                 self._coleccion,
-                points=[models.PointStruct(id=c.id, vector=v, payload=c.payload()) for c, v in zip(lote, vectores)],
+                points=[models.PointStruct(id=c.id, vector=v, payload=c.payload()) for c, v in zip(lote, vectores, strict=True)],
                 wait=True,
             )
             total += len(lote)
