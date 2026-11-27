@@ -7,7 +7,7 @@ x-app-env: &app-env
 services:
   agente:
     build: .
-    image: agente-arquitectura:latest
+    image: ghcr.io/lobo2ambicioso/agente-arquitectura:main
     <<: *app-env
     depends_on:
       - qdrant
@@ -23,11 +23,11 @@ services:
     restart: unless-stopped
 
   bot:
-    image: agente-arquitectura:latest
+    image: ghcr.io/lobo2ambicioso/agente-arquitectura:main   # la misma imagen que "agente"
     <<: *app-env
     command: ["python", "-m", "app.bot_main"]
     depends_on:
-      - agente   # garantiza que la imagen se construye antes
+      - agente
       - qdrant
       - ollama
     volumes:
