@@ -1,5 +1,7 @@
 """Punto de entrada de la API del agente de Arquitectura de Software."""
 
+import logging
+
 from fastapi import Depends, FastAPI
 
 from app.core.config import Settings, get_settings
@@ -20,6 +22,8 @@ def create_app() -> FastAPI:
     )
 
     # TODO: configurar logging JSON con app.core.logging.setup_logging(settings.log_level)
+    # Mientras tanto, formato de texto para que los logger.info de app.* lleguen a los logs del contenedor.
+    logging.basicConfig(level=settings.log_level.upper(), format="%(asctime)s %(levelname)s %(name)s %(message)s")
 
     app.include_router(chat_router)
     app.include_router(rag_router)

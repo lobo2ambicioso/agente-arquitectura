@@ -12,11 +12,28 @@ class Fuente(BaseModel):
     seccion_pagina: str
 
 
+class InfoGeneracion(BaseModel):
+    """Metadatos de una llamada al LLM (para depuración)."""
+
+    finish_reason: str | None = None
+    tokens_entrada: int | None = None
+    tokens_salida: int | None = None
+    tokens_razonamiento: int | None = None
+
+
+class Generacion(InfoGeneracion):
+    """Texto generado por el LLM junto con sus metadatos."""
+
+    texto: str
+
+
 class RespuestaRAG(BaseModel):
     """Respuesta generada con contexto y las fuentes que realmente cita."""
 
     respuesta: str
     fuentes: list[Fuente] = Field(default_factory=list)
+    # None si no se llamó al LLM (p. ej. sin fragmentos). No se serializa en /llm/ask salvo ?debug=true.
+    generacion: InfoGeneracion | None = Field(default=None, exclude=True)
 
 
 class AskRequest(BaseModel):
@@ -32,3 +49,4 @@ class AskResponse(RespuestaRAG):
     fragmentos: list[Fragmento]
     modelo: str
     latencia_ms: int
+    debug: InfoGeneracion | None = Field(None, description="Solo con ?debug=true: finish_reason y tokens")

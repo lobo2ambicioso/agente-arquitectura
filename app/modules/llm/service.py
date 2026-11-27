@@ -6,7 +6,7 @@ from collections.abc import Sequence
 
 from app.modules.llm.client import LLMClient
 from app.modules.llm.prompts import NO_ENCONTRADO, SYSTEM_PROMPT_RAG, build_rag_mensajes
-from app.modules.llm.schemas import Fuente, RespuestaRAG
+from app.modules.llm.schemas import Fuente, InfoGeneracion, RespuestaRAG
 from app.modules.rag.schemas import Fragmento
 
 logger = logging.getLogger(__name__)
@@ -75,5 +75,10 @@ class AnswerService:
         """Sin fragmentos devuelve NO_ENCONTRADO sin llamar al LLM."""
         if not fragmentos:
             return RespuestaRAG(respuesta=NO_ENCONTRADO, fuentes=[])
-        respuesta = self._llm.generar(SYSTEM_PROMPT_RAG, build_rag_mensajes(pregunta, fragmentos))
-        return RespuestaRAG(respuesta=respuesta, fuentes=fuentes_citadas(respuesta, fragmentos))
+        generacion = self._llm.generar_detallado(SYSTEM_PROMPT_RAG, build_rag_mensajes(pregunta, fragmentos))
+        respuesta = generacion.texto
+        return RespuestaRAG(
+            respuesta=respuesta,
+            fuentes=fuentes_citadas(respuesta, fragmentos),
+            generacion=InfoGeneracion(**generacion.model_dump(exclude={"texto"})),
+        )

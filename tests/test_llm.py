@@ -13,8 +13,16 @@ from app.core.config import Settings
 from app.core.deps import get_answer_service, get_retriever
 from app.core.health import check_llm
 from app.main import app
-from app.modules.llm.client import LLMClient, LLMError, OllamaLLMClient, OpenRouterLLMClient, create_llm_client
+from app.modules.llm.client import (
+    LLMClient,
+    LLMError,
+    OllamaLLMClient,
+    OpenRouterLLMClient,
+    create_llm_client,
+    es_modelo_razonamiento,
+)
 from app.modules.llm.prompts import NO_ENCONTRADO, SYSTEM_PROMPT_RAG, build_rag_mensajes
+from app.modules.llm.schemas import Generacion
 from app.modules.llm.service import AnswerService, extraer_citas, fuentes_citadas
 from app.modules.rag.retriever import ColeccionNoExiste
 from app.modules.rag.schemas import Fragmento
@@ -32,27 +40,27 @@ def frag(documento: str, ubicacion: str, texto: str = "texto") -> Fragmento:
 # ---------------------------------------------------------------- OpenRouter
 
 
-def _completion(contenido: str | None, usage: bool = True) -> dict:
+def _completion(contenido: str | None, usage: bool = True, finish_reason: str = "stop") -> dict:
     cuerpo = {
         "id": "gen-1",
         "object": "chat.completion",
         "created": 0,
         "model": "m",
-        "choices": [{"index": 0, "message": {"role": "assistant", "content": contenido}, "finish_reason": "stop"}],
+        "choices": [{"index": 0, "message": {"role": "assistant", "content": contenido}, "finish_reason": finish_reason}],
     }
     if usage:
         cuerpo["usage"] = {"prompt_tokens": 10, "completion_tokens": 3, "total_tokens": 13}
     return cuerpo
 
 
-def _openrouter(handler) -> OpenRouterLLMClient:
+def _openrouter(handler, model: str = "org/modelo") -> OpenRouterLLMClient:
     sdk = OpenAI(
         api_key="sk-test",
         base_url="http://openrouter.test/api/v1",
         max_retries=0,
         http_client=httpx.Client(transport=httpx.MockTransport(handler)),
     )
-    return OpenRouterLLMClient(api_key="sk-test", model="org/modelo", client=sdk)
+    return OpenRouterLLMClient(api_key="sk-test", model=model, client=sdk)
 
 
 def test_openrouter_exito_envia_system_y_mensajes() -> None:
@@ -76,7 +84,7 @@ def test_openrouter_exito_envia_system_y_mensajes() -> None:
 def test_openrouter_loguea_tokens(caplog: pytest.LogCaptureFixture) -> None:
     caplog.set_level("INFO", logger="app.modules.llm.client")
     _openrouter(lambda r: httpx.Response(200, json=_completion("ok"))).generar("s", [])
-    registro = next(r for r in caplog.records if r.name == "app.modules.llm.client")
+    registro = next(r for r in caplog.records if hasattr(r, "latencia_ms"))
     assert registro.proveedor == "openrouter" and registro.modelo == "org/modelo"
     assert registro.tokens_entrada == 10 and registro.tokens_salida == 3
     assert isinstance(registro.latencia_ms, int)
@@ -113,6 +121,93 @@ def test_openrouter_error_conexion() -> None:
 
     with pytest.raises(LLMError, match="No se pudo conectar con OpenRouter"):
         _openrouter(handler).generar("s", [])
+
+
+def test_openrouter_modelo_normal_sin_reasoning() -> None:
+    recibido = {}
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        recibido["body"] = json.loads(req.content)
+        return httpx.Response(200, json=_completion("ok"))
+
+    _openrouter(handler).generar("s", [], max_tokens=1024)
+    assert "reasoning" not in recibido["body"]
+    assert recibido["body"]["max_tokens"] == 1024
+
+
+@pytest.mark.parametrize("modelo", ["openai/gpt-5-nano", "openai/gpt-5", "openai/o1", "o3-mini", "openai/o4-mini"])
+def test_openrouter_modelo_razonamiento_envia_effort_y_sube_max_tokens(modelo: str) -> None:
+    recibido = {}
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        recibido["body"] = json.loads(req.content)
+        return httpx.Response(200, json=_completion("ok"))
+
+    _openrouter(handler, model=modelo).generar("s", [], max_tokens=1024)
+    assert recibido["body"]["reasoning"] == {"effort": "low"}
+    assert recibido["body"]["max_tokens"] == 2000
+
+
+def test_openrouter_razonamiento_respeta_max_tokens_mayor() -> None:
+    recibido = {}
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        recibido["body"] = json.loads(req.content)
+        return httpx.Response(200, json=_completion("ok"))
+
+    _openrouter(handler, model="openai/gpt-5-nano").generar("s", [], max_tokens=4000)
+    assert recibido["body"]["max_tokens"] == 4000
+
+
+@pytest.mark.parametrize(
+    ("modelo", "esperado"),
+    [
+        ("openai/gpt-5-nano", True),
+        ("gpt-5", True),
+        ("openai/gpt-5.1", True),
+        ("openai/o1", True),
+        ("openai/o3-mini", True),
+        ("openai/gpt-4o-mini", False),
+        ("qwen2.5:7b", False),
+        ("meta-llama/llama-3.1-8b-instruct", False),
+        ("openai/omni-moderation", False),
+    ],
+)
+def test_es_modelo_razonamiento(modelo: str, esperado: bool) -> None:
+    assert es_modelo_razonamiento(modelo) is esperado
+
+
+def test_openrouter_detallado_devuelve_finish_reason_y_tokens() -> None:
+    cuerpo = _completion("ok", finish_reason="stop")
+    cuerpo["usage"]["completion_tokens_details"] = {"reasoning_tokens": 120}
+    gen = _openrouter(lambda r: httpx.Response(200, json=cuerpo)).generar_detallado("s", [])
+    assert gen == Generacion(
+        texto="ok", finish_reason="stop", tokens_entrada=10, tokens_salida=3, tokens_razonamiento=120
+    )
+
+
+def test_openrouter_vacia_por_razonamiento_incluye_finish_reason() -> None:
+    """Caso real de gpt-5-nano: todo el presupuesto se va en razonar y content llega vacío."""
+    cuerpo = _completion("", finish_reason="length")
+    cuerpo["usage"] = {
+        "prompt_tokens": 900,
+        "completion_tokens": 1024,
+        "total_tokens": 1924,
+        "completion_tokens_details": {"reasoning_tokens": 1024},
+    }
+    cliente = _openrouter(lambda r: httpx.Response(200, json=cuerpo), model="openai/gpt-5-nano")
+    with pytest.raises(LLMError, match="respuesta vacía.*finish_reason=length.*razonamiento=1024"):
+        cliente.generar("s", [])
+
+
+def test_openrouter_loguea_respuesta_cruda_aunque_este_vacia(caplog: pytest.LogCaptureFixture) -> None:
+    caplog.set_level("INFO", logger="app.modules.llm.client")
+    cliente = _openrouter(lambda r: httpx.Response(200, json=_completion("", finish_reason="length")))
+    with pytest.raises(LLMError):
+        cliente.generar("s", [])
+    crudos = [r.getMessage() for r in caplog.records if "respuesta cruda" in r.getMessage()]
+    assert len(crudos) == 1
+    assert "finish_reason=length" in crudos[0] and "content=''" in crudos[0] and "prompt_tokens" in crudos[0]
 
 
 def test_openrouter_configuracion_por_defecto() -> None:
@@ -158,7 +253,7 @@ def test_ollama_loguea_tokens(caplog: pytest.LogCaptureFixture) -> None:
     caplog.set_level("INFO", logger="app.modules.llm.client")
     cuerpo = {"message": {"content": "ok"}, "prompt_eval_count": 7, "eval_count": 2}
     _ollama(lambda r: httpx.Response(200, json=cuerpo)).generar("s", [])
-    registro = next(r for r in caplog.records if r.name == "app.modules.llm.client")
+    registro = next(r for r in caplog.records if hasattr(r, "latencia_ms"))
     assert (registro.proveedor, registro.modelo) == ("ollama", "qwen2.5")
     assert (registro.tokens_entrada, registro.tokens_salida) == (7, 2)
 
@@ -167,6 +262,15 @@ def test_ollama_loguea_tokens(caplog: pytest.LogCaptureFixture) -> None:
 def test_ollama_respuesta_vacia(cuerpo: dict) -> None:
     with pytest.raises(LLMError, match="respuesta vacía"):
         _ollama(lambda r: httpx.Response(200, json=cuerpo)).generar("s", [])
+
+
+def test_ollama_detallado_y_finish_reason_en_vacia() -> None:
+    cuerpo = {"message": {"content": "ok"}, "done_reason": "stop", "prompt_eval_count": 7, "eval_count": 2}
+    gen = _ollama(lambda r: httpx.Response(200, json=cuerpo)).generar_detallado("s", [])
+    assert (gen.texto, gen.finish_reason, gen.tokens_entrada, gen.tokens_salida) == ("ok", "stop", 7, 2)
+    vacia = {"message": {"content": ""}, "done_reason": "length"}
+    with pytest.raises(LLMError, match="respuesta vacía.*finish_reason=length"):
+        _ollama(lambda r: httpx.Response(200, json=vacia)).generar("s", [])
 
 
 def test_ollama_modelo_no_descargado() -> None:
@@ -245,6 +349,12 @@ def test_system_prompt_reglas() -> None:
     assert "Telegram" in SYSTEM_PROMPT_RAG
 
 
+def test_system_prompt_traduce_y_no_exige_mismas_palabras() -> None:
+    assert "inglés" in SYSTEM_PROMPT_RAG and "tradúcelos" in SYSTEM_PROMPT_RAG
+    assert "otras palabras" in SYSTEM_PROMPT_RAG
+    assert f'"{NO_ENCONTRADO}" solo si ningún fragmento trata el tema' in SYSTEM_PROMPT_RAG
+
+
 def test_build_rag_mensajes_numera() -> None:
     mensajes = build_rag_mensajes("¿Qué es CQRS?", [frag("a.pdf", "p. 3", "uno"), frag("adr.md", "§ Decisión", "dos")])
     assert len(mensajes) == 1 and mensajes[0]["role"] == "user"
@@ -280,6 +390,30 @@ class FakeLLM(LLMClient):
     def generar(self, system, mensajes, temperatura=0.2, max_tokens=1024) -> str:
         self.llamadas.append((system, mensajes))
         return self.respuesta
+
+
+class FakeLLMDetallado(FakeLLM):
+    def generar_detallado(self, system, mensajes, temperatura=0.2, max_tokens=1024) -> Generacion:
+        return Generacion(
+            texto=self.generar(system, mensajes), finish_reason="stop", tokens_entrada=50, tokens_salida=8,
+            tokens_razonamiento=64,
+        )
+
+
+class LLMVacio(FakeLLM):
+    def generar(self, *a, **kw) -> str:
+        raise LLMError("OpenRouter devolvió una respuesta vacía (modelo 'x'), finish_reason=length.")
+
+
+def test_answer_respuesta_vacia_no_se_convierte_en_no_encontrado() -> None:
+    with pytest.raises(LLMError, match="finish_reason=length"):
+        AnswerService(LLMVacio("")).responder_con_contexto("x", [frag("a.pdf", "p. 1")])
+
+
+def test_answer_propaga_info_generacion() -> None:
+    resultado = AnswerService(FakeLLMDetallado("ok [a.pdf, p. 1].")).responder_con_contexto("x", [frag("a.pdf", "p. 1")])
+    assert resultado.generacion.finish_reason == "stop"
+    assert (resultado.generacion.tokens_entrada, resultado.generacion.tokens_salida) == (50, 8)
 
 
 def test_answer_sin_fragmentos_no_llama_al_llm() -> None:
@@ -344,6 +478,41 @@ def test_ask_ok(cliente_api) -> None:
     assert body["modelo"] == "fake-model"
     assert isinstance(body["latencia_ms"], int)
     assert retriever.llamadas == [("¿CQRS?", 4)]
+
+
+def test_ask_sin_debug_no_incluye_metadatos(cliente_api) -> None:
+    resp = cliente_api(FakeRetriever([frag("a.pdf", "p. 3")]), FakeLLMDetallado("x")).post(
+        "/llm/ask", json={"pregunta": "q"}
+    )
+    body = resp.json()
+    assert body["debug"] is None
+    assert "generacion" not in body
+
+
+def test_ask_debug_incluye_finish_reason_y_tokens(cliente_api) -> None:
+    resp = cliente_api(FakeRetriever([frag("a.pdf", "p. 3")]), FakeLLMDetallado("x")).post(
+        "/llm/ask?debug=true", json={"pregunta": "q"}
+    )
+    assert resp.status_code == 200
+    assert resp.json()["debug"] == {
+        "finish_reason": "stop",
+        "tokens_entrada": 50,
+        "tokens_salida": 8,
+        "tokens_razonamiento": 64,
+    }
+
+
+def test_ask_debug_sin_llamada_al_llm(cliente_api) -> None:
+    resp = cliente_api(FakeRetriever([]), FakeLLMDetallado("x")).post("/llm/ask?debug=true", json={"pregunta": "q"})
+    body = resp.json()
+    assert body["respuesta"] == NO_ENCONTRADO
+    assert body["debug"] == {"finish_reason": None, "tokens_entrada": None, "tokens_salida": None, "tokens_razonamiento": None}
+
+
+def test_ask_respuesta_vacia_es_502_no_no_encontrado(cliente_api) -> None:
+    resp = cliente_api(FakeRetriever([frag("a.pdf", "p. 1")]), LLMVacio("")).post("/llm/ask", json={"pregunta": "q"})
+    assert resp.status_code == 502
+    assert "finish_reason=length" in resp.json()["detail"]
 
 
 def test_ask_coleccion_no_existe(cliente_api) -> None:

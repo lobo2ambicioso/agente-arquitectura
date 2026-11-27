@@ -2,12 +2,12 @@
 
 import time
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 
 from app.core.deps import get_answer_service, get_retriever
 from app.modules.embeddings.client import EmbeddingsError
 from app.modules.llm.client import LLMError
-from app.modules.llm.schemas import AskRequest, AskResponse
+from app.modules.llm.schemas import AskRequest, AskResponse, InfoGeneracion
 from app.modules.llm.service import AnswerService
 from app.modules.rag.retriever import ColeccionNoExiste, Retriever
 
@@ -17,6 +17,7 @@ router = APIRouter(prefix="/llm", tags=["llm"])
 @router.post("/ask", response_model=AskResponse)
 def ask(
     req: AskRequest,
+    debug: bool = Query(False, description="Incluye finish_reason y tokens de la llamada al LLM"),
     retriever: Retriever = Depends(get_retriever),
     answer: AnswerService = Depends(get_answer_service),
 ) -> AskResponse:
@@ -35,4 +36,5 @@ def ask(
         fragmentos=fragmentos,
         modelo=answer.modelo,
         latencia_ms=round((time.perf_counter() - inicio) * 1000),
+        debug=(resultado.generacion or InfoGeneracion()) if debug else None,
     )

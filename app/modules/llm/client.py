@@ -5,6 +5,7 @@ todos los fallos salen como LLMError con un mensaje en español.
 """
 
 import logging
+import re
 import time
 from abc import ABC, abstractmethod
 
@@ -13,6 +14,7 @@ import openai
 from openai import OpenAI
 
 from app.core.config import Settings
+from app.modules.llm.schemas import Generacion
 
 logger = logging.getLogger(__name__)
 
@@ -37,6 +39,40 @@ class LLMClient(ABC):
     ) -> str:
         """Genera una respuesta de texto a partir del prompt de sistema y los mensajes."""
         raise NotImplementedError
+
+    def generar_detallado(
+        self,
+        system: str,
+        mensajes: list[dict[str, str]],
+        temperatura: float = 0.2,
+        max_tokens: int = 1024,
+    ) -> Generacion:
+        """Como generar(), pero con finish_reason y tokens. Por defecto sin metadatos."""
+        return Generacion(texto=self.generar(system, mensajes, temperatura, max_tokens))
+
+
+# Modelos de razonamiento: gastan tokens pensando antes de escribir `content`.
+# Se compara el nombre sin el prefijo del proveedor ("openai/gpt-5-nano" -> "gpt-5-nano").
+_MODELO_RAZONAMIENTO = re.compile(r"^(gpt-5|o\d)([-.:]|$)", re.IGNORECASE)
+REASONING_EFFORT = "low"
+MAX_TOKENS_RAZONAMIENTO = 2000
+
+
+def es_modelo_razonamiento(modelo: str) -> bool:
+    """True para gpt-5*, o1, o3, o4-mini... (con o sin prefijo 'openai/')."""
+    return bool(_MODELO_RAZONAMIENTO.match(modelo.rsplit("/", 1)[-1]))
+
+
+def _log_crudo(proveedor: str, modelo: str, contenido: object, finish_reason: object, usage: object) -> None:
+    """Respuesta tal cual llega del proveedor, antes de cualquier post-proceso."""
+    logger.info(
+        "llm %s/%s respuesta cruda: finish_reason=%s usage=%s content=%r",
+        proveedor,
+        modelo,
+        finish_reason,
+        usage,
+        contenido if not isinstance(contenido, str) else contenido[:2000],
+    )
 
 
 def _log_llamada(proveedor: str, modelo: str, inicio: float, tokens_in: int | None, tokens_out: int | None) -> None:
@@ -85,14 +121,33 @@ class OpenRouterLLMClient(LLMClient):
         temperatura: float = 0.2,
         max_tokens: int = 1024,
     ) -> str:
-        """chat.completions.create con [system, *mensajes]; devuelve el contenido del primer choice."""
+        """Devuelve solo el texto de generar_detallado()."""
+        return self.generar_detallado(system, mensajes, temperatura, max_tokens).texto
+
+    def generar_detallado(
+        self,
+        system: str,
+        mensajes: list[dict[str, str]],
+        temperatura: float = 0.2,
+        max_tokens: int = 1024,
+    ) -> Generacion:
+        """chat.completions.create con [system, *mensajes].
+
+        En modelos de razonamiento pide reasoning.effort=low y sube max_tokens a 2000 como mínimo:
+        si no, el razonamiento consume todo el presupuesto y `content` llega vacío (finish_reason=length).
+        """
         inicio = time.perf_counter()
+        extra: dict = {}
+        if es_modelo_razonamiento(self.modelo):
+            extra["extra_body"] = {"reasoning": {"effort": REASONING_EFFORT}}
+            max_tokens = max(max_tokens, MAX_TOKENS_RAZONAMIENTO)
         try:
             resp = self._client.chat.completions.create(
                 model=self.modelo,
                 messages=[{"role": "system", "content": system}, *mensajes],
                 temperature=temperatura,
                 max_tokens=max_tokens,
+                **extra,
             )
         except openai.APIStatusError as exc:
             raise LLMError(
@@ -101,19 +156,31 @@ class OpenRouterLLMClient(LLMClient):
         except openai.APIConnectionError as exc:
             raise LLMError(f"No se pudo conectar con OpenRouter (modelo '{self.modelo}'): {exc}") from exc
 
-        contenido = resp.choices[0].message.content if resp.choices else None
-        if not contenido or not contenido.strip():
-            raise LLMError(f"OpenRouter devolvió una respuesta vacía (modelo '{self.modelo}').")
-
+        choice = resp.choices[0] if resp.choices else None
+        contenido = choice.message.content if choice else None
+        finish_reason = choice.finish_reason if choice else None
         uso = resp.usage
-        _log_llamada(
-            self.proveedor,
-            self.modelo,
-            inicio,
-            uso.prompt_tokens if uso else None,
-            uso.completion_tokens if uso else None,
+        _log_crudo(self.proveedor, self.modelo, contenido, finish_reason, uso.model_dump() if uso else None)
+
+        tokens_in = uso.prompt_tokens if uso else None
+        tokens_out = uso.completion_tokens if uso else None
+        detalles = getattr(uso, "completion_tokens_details", None) if uso else None
+        tokens_razon = getattr(detalles, "reasoning_tokens", None) if detalles else None
+
+        if not contenido or not contenido.strip():
+            raise LLMError(
+                f"OpenRouter devolvió una respuesta vacía (modelo '{self.modelo}'), "
+                f"finish_reason={finish_reason}, tokens salida={tokens_out}, razonamiento={tokens_razon}."
+            )
+
+        _log_llamada(self.proveedor, self.modelo, inicio, tokens_in, tokens_out)
+        return Generacion(
+            texto=contenido.strip(),
+            finish_reason=finish_reason,
+            tokens_entrada=tokens_in,
+            tokens_salida=tokens_out,
+            tokens_razonamiento=tokens_razon,
         )
-        return contenido.strip()
 
 
 class OllamaLLMClient(LLMClient):
@@ -136,7 +203,17 @@ class OllamaLLMClient(LLMClient):
         temperatura: float = 0.2,
         max_tokens: int = 1024,
     ) -> str:
-        """POST {OLLAMA_URL}/api/chat sin streaming; devuelve message.content."""
+        """Devuelve solo el texto de generar_detallado()."""
+        return self.generar_detallado(system, mensajes, temperatura, max_tokens).texto
+
+    def generar_detallado(
+        self,
+        system: str,
+        mensajes: list[dict[str, str]],
+        temperatura: float = 0.2,
+        max_tokens: int = 1024,
+    ) -> Generacion:
+        """POST {OLLAMA_URL}/api/chat sin streaming; message.content + done_reason y tokens."""
         inicio = time.perf_counter()
         payload = {
             "model": self.modelo,
@@ -164,11 +241,20 @@ class OllamaLLMClient(LLMClient):
         except ValueError as exc:
             raise LLMError(f"Ollama devolvió una respuesta no JSON (modelo '{self.modelo}').") from exc
         contenido = (datos.get("message") or {}).get("content")
+        finish_reason = datos.get("done_reason")
+        tokens_in, tokens_out = datos.get("prompt_eval_count"), datos.get("eval_count")
+        _log_crudo(
+            self.proveedor, self.modelo, contenido, finish_reason, {"prompt_tokens": tokens_in, "completion_tokens": tokens_out}
+        )
         if not isinstance(contenido, str) or not contenido.strip():
-            raise LLMError(f"Ollama devolvió una respuesta vacía (modelo '{self.modelo}').")
+            raise LLMError(
+                f"Ollama devolvió una respuesta vacía (modelo '{self.modelo}'), finish_reason={finish_reason}."
+            )
 
-        _log_llamada(self.proveedor, self.modelo, inicio, datos.get("prompt_eval_count"), datos.get("eval_count"))
-        return contenido.strip()
+        _log_llamada(self.proveedor, self.modelo, inicio, tokens_in, tokens_out)
+        return Generacion(
+            texto=contenido.strip(), finish_reason=finish_reason, tokens_entrada=tokens_in, tokens_salida=tokens_out
+        )
 
 
 def create_llm_client(settings: Settings, model: str) -> LLMClient:
