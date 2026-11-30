@@ -224,10 +224,5 @@ tests/               pytest
 data/                generado: trazas, manifiesto e historial de sync, bucket mock (no se versiona)
 ```
 
-## Pendientes conocidos
 
-- Redactar los 4 ADRs y la evaluación (hit@k, comparación con baseline).
-- Quitar del texto las citas que no corresponden a ningún fragmento recuperado: hoy se filtran de "Fuentes", pero siguen en la respuesta.
-- Pasar `pytest` y `moto` a un `requirements-dev.txt` para aligerar la imagen.
-- Completar el banco few-shot hasta unos 25 ejemplos por tipo.
-- `data/` lo crean los contenedores como `root`: para escribir ahí desde el host, `sudo chown -R $USER data`.
+
